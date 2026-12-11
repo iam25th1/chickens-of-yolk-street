@@ -37,9 +37,15 @@ services:
         sync: false
       - key: NEAR_TESTNET_PRIVATE_KEY
         sync: false
-      - key: NEARAI_API_KEY
-        sync: false
       - key: SERV_API_KEY
+        sync: false
+      - key: GRAPH_AGENT_DAY_ID
+        sync: false
+      - key: GRAPH_HAGGLE_ID
+        sync: false
+      - key: GRAPH_WEEKLY_ID
+        sync: false
+      - key: GRAPH_RIVAL_ENTRY_ID
         sync: false
       - key: LLM_DAILY_CAP_USD
         value: '1.5'

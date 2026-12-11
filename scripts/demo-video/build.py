@@ -95,8 +95,8 @@ SECTIONS = [
          [('wholesaler', 2.0, 9.0, CARD)]),
         ('They haggle on offer cards: the Wholesaler counters, the Loyalist takes your counter, and you can switch your feed to the Squeezer.', None,
          [('wholesaler', 10.5, 16.5, CARD), ('loyalist', 17.5, 22.5, CARD), ('squeezer', 5.5, 10.5, CARD)]),
-        ('Agent decisions run on NEAR AI Cloud, with SERV Reasoning as the fallback, and rule-based strategies as the last resort.',
-         'Agent decisions run on NEAR AI Cloud, with ' + SERV_SAY + ' Reasoning as the fallback, and rule-based strategies as the last resort.',
+        ('Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs, with a plain SERV call and rule-based strategies as fallbacks.',
+         'Agent decisions run on ' + SERV_SAY + ' Reasoning by OpenServ through Graph Sharding graphs, with a plain ' + SERV_SAY + ' call and rule-based strategies as fallbacks.',
          [('market', 12.5, 18.1, TRADERS)]),
     ]},
     {'chip': 'REAL ECONOMY', 'lines': [

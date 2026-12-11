@@ -4,6 +4,8 @@
 23:59 UTC.** The form is at https://nearhackathon.com/#apply. Draft only: nothing has been submitted,
 and only 25TH submits.
 
+*The NEAR HACKATHON form text below stays as submitted; it describes the agents' model chain at that time (NEAR AI Cloud, then SERV Reasoning). Since 11 December 2026 SERV Reasoning by OpenServ is the only model provider, through Graph Sharding graphs.*
+
 The field names below are the form's own (its contract). Blanks stay blank in the repo and are filled
 in by 25TH on the form itself; no personal data is written here.
 

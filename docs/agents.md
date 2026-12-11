@@ -3,7 +3,7 @@
 Stage 4 of the brief: agent upgrades (observations, personas, one validated action schema, public
 reasons, weekly reflections, model tiers, per-agent caps, better rules) and new AI farms entering the
 street (registry, entry rule, the AI tag, a reusable wallet pool). Then the provider chain and cost
-control. Agent decisions run on a provider chain: NEAR AI Cloud is the primary model, SERV Reasoning is the fallback, and rule-based strategies are the last resort, all under a hard daily spend cap. Every agent has its own wallet, memory and personality.
+control, then Graph Sharding. Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. Every agent has its own wallet, memory and personality.
 To see which one is deciding right now, hover the AI tag on any AI farm in the game (its tooltip names the live mode), or read the server's startup log. This page also holds the 30-day
 model-against-rules comparison and what a model would cost at the live pace.
 
@@ -68,29 +68,50 @@ The game still bounds every number when it applies a decision (price bands, stoc
   busts seen, the multiplier's range and glut days), in character. It is stored on the agent, logged
   (`[agents] <name> reflects on its week (<model or rules>): ...`), and in the next observations.
 
-## Provider chain and cost control
+## The chain: graphs, a plain call, the rules
 
-**The chain** (`apps/server/src/ai/`): every provider implements one small interface
-(`InferenceProvider` in `provider.ts`: a name, a main and a cheap model, `chat` returning the content
-and the token usage, its prices, its pacing gap and its own prompt overhead). `ProviderChain`
-(`chain.ts`) tries them in order: **NEAR AI Cloud** (`nearai.ts`), then **SERV Reasoning**
-(`serv.ts`, OpenServ's OpenAI-compatible API at `https://inference-api.openserv.ai/v1`: a system
-message always present, `max_completion_tokens`, `reasoning_effort: none`, the same strict schema),
-then the rules. A provider without its key is not in the chain. Each has a breaker held in memory:
+**Graph Sharding first** (`apps/server/src/ai/graph-client.ts`, `apps/server/src/agents/graph-brain.ts`,
+`graph-steps.ts`, `graph-schemas.ts`; designs in `packages/shared/src/graphs.ts` and
+[docs/graphs/](graphs/)). Four graphs built in the OpenServ console and called by their `gr_` id as the
+model on SERV's Responses API (`POST /v1/responses`, the input as JSON in `instructions`):
+**agent-day** (6 nodes: 3 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
+**weekly-strategy** (4: 2 script, 2 agent: `gpt-5.4-mini` writes, `gpt-6-luna` checks) and
+**rival-entry** (3: 2 script, 1 Jev decision). Each is used only when its id is set
+(`GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID`; never logged).
+agent-day's first two steps (the snapshot and the skip check) also run in the game before the call, so a
+day that would be skipped costs nothing; its answer (a move: HOLD, SELL, BUY_FEED or OFFER, and its
+numbers) is checked again in code (`checkAction`) and laid over the rule strategy's routine (feed,
+restock, buy orders). An OFFER is chained into haggle-round at once: the agent's answer to the counter a
+player most often makes, kept on the card (`cards.haggle_plan`), so a player's first counter is answered
+at once by it (an ask on the agent's side of its floor is still accepted, an insult still walks).
+rival-entry replaces the entry rule's coin flip when a new AI farm could open.
+
+**Then one plain SERV call** (`apps/server/src/ai/serv.ts`, OpenServ's OpenAI-compatible API at
+`https://inference-api.openserv.ai/v1`: a system message always present, `max_completion_tokens`,
+`reasoning_effort: none`, the strict decision schema), **then the rules.** A graph that is unset,
+paused, fails (any non-2xx, a timeout, a run paused for a tool) or answers with something its checks
+refuse goes to the plain call; the plain call that fails goes to the rules. Each graph and the plain call
+have their own breaker, held in memory:
 
 | Failure | Skipped for |
 |---|---|
-| 401, 402, 403 (a bad key or no credits) | 30 minutes, then tried once more |
+| 401, 402, 403 (a bad key or no credits), and 404 for a graph (unknown or archived id) | 30 minutes, then tried once more |
 | 429 | 30 seconds, doubling each time, at most 10 minutes |
 | 5xx, a timeout, no connection, another 4xx | 2 minutes, doubling, at most 30 minutes |
-| an answer with no message in it | not skipped (that one request falls back) |
+| an answer with nothing usable in it | not skipped (that one request falls back) |
 
-A breaker logs its change once (`[ai] NEAR AI Cloud refused (a bad key or no credits) (HTTP 402):
-skipped for 30 min ...`, `[ai] SERV Reasoning is answering again`), never each skipped call; NEAR AI's
-402 used to cost about 4,400 failed requests and log lines a real day, now at most 48. SERV calls are
-at least a second apart. All model calls of one day close share `LLM_CLOSE_BUDGET_SECONDS` (60); no
-call starts with less than 5 seconds of it left, and the agents still waiting use their rules that
-day.
+A breaker logs its change once (`[ai] SERV graph agent-day down or slow (HTTP 502): skipped for 2 min
+...`, `[ai] SERV Reasoning is answering again`), never each skipped call. Plain SERV calls are at least
+a second apart. All model calls and graph runs of one day close share `LLM_CLOSE_BUDGET_SECONDS` (60),
+started 70 seconds before midnight so the close never waits; nothing starts with less than 5 seconds of
+it left, and the agents still waiting use their rules that day.
+
+**Every decision leaves a trace** (`graph_runs`, migration 20): the path (graph, plain or rules), why it
+was asked, each step in order with its node type, model, time (when SERV reports it), output and cost
+(the run's cost shared over its model steps when SERV gives no per-step cost), the input and final
+output scrubbed (no ids, keys, emails or `gr_` ids; farms by public name), tokens, cost, SERV's run id,
+and the run it was chained from. Kept 62 days. `GET /api/brain` serves the latest ones and today's
+totals to the public page HOW AGENTS THINK (`/brain`).
 
 **The days that matter** (`modelMoment` in `brain.ts`). A routine day runs on the rule strategy and
 makes no call. A model is asked for:
@@ -98,14 +119,14 @@ makes no call. A model is asked for:
 | Moment | Model | Default |
 |---|---|---|
 | The agent's first look (no model decision yet: a new AI farm's first day, or the first day after this change) | cheap | |
-| A hard day: a crash or glut day (multiplier at or under 0.80, or today's supply past 1.1 x demand), or cash under the struggle line (40) | cheap (NEAR AI: main) | at most once in `LLM_DECISION_GAP_DAYS` (3) in-game days |
+| A hard day: a crash or glut day (multiplier at or under 0.80, or today's supply past 1.1 x demand), or cash under the struggle line (40) | cheap | at most once in `LLM_DECISION_GAP_DAYS` (3) in-game days |
 | A price move: the multiplier moved `LLM_PRICE_MOVE` (15%) or more since its last model decision | cheap | at most once in 3 in-game days |
 | The weekly strategy: its reflection, every 7 in-game days | main | |
 
-| Provider | Cheap model (decisions) | Main model (reflections) | USD per million tokens, in / out |
+| Path | Small model (decisions, checks, counters) | Larger model (weekly notes) | USD per million tokens, in / out |
 |---|---|---|---|
-| NEAR AI Cloud | `NEARAI_CHEAP_MODEL`, `Qwen/Qwen3.6-35B-A3B-FP8` (thinking off) | `NEARAI_MODEL`, `Qwen/Qwen3.6-35B-A3B-FP8` | assumed 0.10 / 0.40 and 0.20 / 0.80 (`NEARAI_*_PRICE`, else `/v1/models`) |
-| SERV Reasoning | `SERV_CHEAP_MODEL`, `gpt-6-luna` | `SERV_MODEL`, `gpt-5.4-mini` | published 0.13 / 0.65 and 1.00 / 6.00 (`SERV_*_PRICE`; confirm in the OpenServ console, Usage) |
+| Graphs | agent steps on `gpt-6-luna`; decision steps on Jev (`jev-latest`) | `gpt-5.4-mini` (weekly-strategy's note only) | 0.13 / 0.65, Jev assumed 0.25 / 1.50 (`GRAPH_JEV_PRICE`), 1.00 / 6.00 |
+| Plain SERV call | `SERV_CHEAP_MODEL`, `gpt-6-luna` | `SERV_MODEL`, `gpt-5.4-mini` | published 0.13 / 0.65 and 1.00 / 6.00 (`SERV_*_PRICE`; confirm in the OpenServ console, Usage) |
 
 SERV's hard days stay on `gpt-6-luna`: `gpt-5.4-mini` costs about eight times as much, and hard days are
 about half of the model decisions. A struggling agent still sits out every other day (it saves the
@@ -120,28 +141,31 @@ validated decision or reflection: no second call.
 
 | Cap | Variable | Default |
 |---|---|---|
-| Every provider and agent together, USD | `LLM_DAILY_CAP_USD` (old name `NEARAI_DAILY_SPEND_CAP_USD`, still read when the new one is unset) | 1.50 |
-| One agent, USD | `LLM_AGENT_DAILY_CAP_USD` (or `NEARAI_AGENT_DAILY_CAP_USD`) | a quarter of the shared cap |
-| One agent, calls, failed ones included | `LLM_AGENT_DAILY_CALLS` (or `NEARAI_AGENT_DAILY_CALLS`) | 240 (the days that matter allow about 230) |
+| Graph runs and plain calls of every agent together, USD | `LLM_DAILY_CAP_USD` | 1.50 |
+| One agent, USD | `LLM_AGENT_DAILY_CAP_USD` | a quarter of the shared cap |
+| One agent, calls and graph runs, failed ones included | `LLM_AGENT_DAILY_CALLS` | 240 (the days that matter allow about 230) |
 
 Each call first reserves its cost: the prompt (messages and response schema at 4 characters a token,
-plus the provider's own overhead, 200 tokens for SERV) at 1.5 times that, and a full reply. A call that
-would cross a cap is not made, so the shared cap is a hard stop until 00:00 UTC (logged once:
+plus SERV's own overhead, 200 tokens) at 1.5 times that, and a full reply; a graph run reserves every
+model step it may make (and one more) at the graph's top price. Once a reserve does not fit, nothing
+more is called (graph or plain), so the shared cap is a hard stop until 00:00 UTC (logged once:
 `[ai] today's AI spend cap (1.50 USD) is reached ...`). An answer is charged from the tokens the
-provider counted; a timed-out call is charged its prompt, since it may have run.
+provider counted (a graph run: its token usage at the graph's top price, or the cost SERV reports); a
+timed-out call is charged its prompt (a graph run its reserve), since it may have run.
 
 **What is logged and kept.** Every call: `[ai] serv gpt-6-luna Yolk Street Bakery decision (price
 move): 2381+258 tokens, 0.000477 USD, answered` (or `failed (...)`). Per provider per UTC day in
-`provider_usage` (migration 15: calls, failures, tokens, estimated spend), and failures in
-`inference_usage` and `agent_inference_usage` too. Once a real hour, after a day close: `[ai] today:
-nearai 0 calls (1 failed) 0.0000 USD, serv 41 calls 0.0198 USD; cap 1.50 USD; mode serv`. `/healthz`
-carries `ai: { mode, providers: { nearai: { state }, serv: { state } }, todayUsd, capUsd, calls,
-failures }`, with each state `off`, `ready`, `answering` or `paused` (and the last HTTP status and
+`provider_usage` (migration 15: calls, failures, tokens, estimated spend; rows `graph` and `serv`),
+and failures in `inference_usage` and `agent_inference_usage` too. A graph run logs `[ai] graph
+agent-day Upstart Eggs: 1840+120 tokens, 0.000360 USD, 4210 ms, answered`. Once a real hour, after a
+day close: `[ai] today: graphs 812 runs 0.6310 USD, plain SERV 40 calls 0.0198 USD; cap 1.50 USD; mode
+graph`. `/healthz` carries `ai: { mode, providers: { serv: { state }, graphs: { 'agent-day': { state
+}, ... } }, todayUsd, capUsd, calls, failures }`, with each state `off`, `ready`, `answering` or `paused` (and the last HTTP status and
 seconds left while paused); never a key.
 
-**The mode.** `nearai`, `serv` or `rules`: the provider whose answer is the latest within the last 7
+**The mode.** `graph`, `serv` or `rules`: the source whose answer is the latest within the last 7
 in-game days (each agent's latest model answer is kept on the agent: provider, day, multiplier),
-unless that provider has been refused since or today's cap is spent; else `rules`. It goes out as
+unless that source has been refused since or today's cap is spent; else `rules`. It goes out as
 `MarketState.aiMode` and, per agent, `AgentView.brain` (the rules unless that agent's own latest
 answer is recent). The client's words follow it: the AI tag's tooltip ("Run by an AI agent: rule-based
 strategy with its own wallet, memory and personality" on the rules; "decides with SERV Reasoning on the
@@ -273,9 +297,8 @@ tokens a decision, as SERV's `gpt-6-luna` answered live, and 100 a reflection):
 | Decision call | 2,688 tokens in (the response schema 1,593 of them) + 260 out |
 | Reflection call | 265 in + 100 out |
 
-| Provider (default models) | A decision | A reflection | Days that matter: a day, a week | Full use: a day, a week | At the default cap (1.50 USD a day) |
+| Plain SERV call (default models) | A decision | A reflection | Days that matter: a day, a week | Full use: a day, a week | At the default cap (1.50 USD a day) |
 |---|---|---|---|---|---|
-| NEAR AI Cloud, assumed prices (`Qwen/Qwen3.6-35B-A3B-FP8` 0.20 / 0.80 for every decision, its thinking turned off per request; hard days on the main model) | 0.00055 USD | 0.00013 USD | 0.61 USD, 4.24 USD | 1.95 USD, 13.65 USD | 0.61 a day (4.24 a week) as is; full use held at 1.50 a day (10.50 a week) |
 | SERV Reasoning, published prices (`gpt-6-luna` 0.13 / 0.65 for decisions, `gpt-5.4-mini` 1.00 / 6.00 for reflections) | 0.00054 USD | 0.00107 USD | 1.03 USD, 7.24 USD | 2.38 USD, 16.64 USD | 1.03 a day (7.24 a week) as is; full use held at 1.50 a day (10.50 a week) |
 
 The live check (one SERV decision and one reflection, a real observation from a memory game with
@@ -288,17 +311,32 @@ SERV's reflections cost about half of its day: half the 1.03 USD is `gpt-5.4-min
 reflections. Setting `SERV_MODEL=gpt-6-luna` would bring a SERV day to about 0.60 USD. The cost grows
 with the number of agents: the cap on AI farms grows with players (6 players: up to 9 AI farms, about
 14 agents, about 2 USD a SERV day under the days-that-matter rule), and past the shared cap every
-agent runs on its rules until 00:00 UTC. NEAR AI's prices here are assumed; set
-`NEARAI_MAIN_PRICE` and `NEARAI_CHEAP_PRICE` (or let `/v1/models` say). Confirm SERV's in the OpenServ
-console (Usage) and set `SERV_MAIN_PRICE` and `SERV_CHEAP_PRICE` if they differ.
+agent runs on its rules until 00:00 UTC. Confirm SERV's prices in the OpenServ console (Usage) and set
+`SERV_MAIN_PRICE` and `SERV_CHEAP_PRICE` if they differ, and `GRAPH_JEV_PRICE` once the console shows
+Jev's.
+
+**A graph run** sends far less to each model than the plain call's 2,688-token prompt: each step sees
+only the fields wired into it, and the scripts (the snapshot, the bounds, the checks) cost nothing. An
+agent-day run makes at most three model calls (two Jev decisions, one `gpt-6-luna` agent step; HOLD
+skips the agent step); a weekly-strategy run two (`gpt-5.4-mini`, then `gpt-6-luna`). Measured figures
+per graph (runs, nodes by type, model calls, cost and time) are in the media kit's `summary.json`
+(`scripts/graph-media/`), and in the README once the graphs run live. Whatever they cost, the
+same 1.50 USD cap holds over graphs and plain calls together.
 
 ## Files
 
 - `apps/server/src/agents/decision.ts`: observation, schema, `validateDecision`, `hardDay`.
 - `apps/server/src/agents/brain.ts`: prompts, the trimmed observation, the days that matter, caps,
   cache, `decide`, `reflect`, prices, the spend line and the mode.
-- `apps/server/src/ai/provider.ts`, `nearai.ts`, `serv.ts`, `chain.ts`: the provider interface, NEAR
-  AI Cloud, SERV Reasoning, the chain with its breakers, pacing and time budget.
+- `apps/server/src/ai/provider.ts`, `serv.ts`, `chain.ts`: the provider interface, the plain SERV
+  Reasoning call, its breaker, pacing and the close's time budget.
+- `apps/server/src/ai/graph-client.ts`: the Graph Sharding client (`/v1/responses`, a `gr_` id as the
+  model), each graph's breaker.
+- `apps/server/src/agents/graph-brain.ts`, `graph-steps.ts`, `graph-schemas.ts`, `offer-price.ts`: the
+  graph runs under the caps, the code side of each graph's script steps, the contracts, and traces.
+- `packages/shared/src/graphs.ts`: the four designs (nodes, types, models, edges), read by the server,
+  the Agent Brain page (`apps/client/src/ui/AgentBrain.tsx`), the docs and the media kit.
+- `apps/server/src/game/graph-runs.ts`: `graph_runs` (migration 20), the public page's data.
 - `apps/server/src/agents/cast.ts`, `entrants.ts`: personas, the entrant registry.
 - `apps/server/src/agents/rules.ts`: rule policies, reasons, `ruleReflection`.
 - `apps/server/src/game/cast-runtime.ts`: context, entry rule, reasons, weeks.
@@ -307,4 +345,6 @@ console (Usage) and set `SERV_MAIN_PRICE` and `SERV_CHEAP_PRICE` if they differ.
   agent's latest model answer).
 - Tests: `agents.test.ts`, `entrants.test.ts`, `reflections.test.ts`, `chain.test.ts` (wallet pool),
   `sim.test.ts` (five seeds with entrants), `agent-compare.test.ts` (model against rules, costs),
-  `providers.test.ts` (the chain, breakers, caps, cache, mode, with fakes only).
+  `providers.test.ts` (the plain call, breakers, caps, cache, mode, with fakes only), `graphs.test.ts`
+  (the graphs: success, invalid answers, failures, the chain into haggle-round and the card's counter,
+  the cap across graphs and plain calls, traces stored and scrubbed, the contracts).

@@ -19,7 +19,167 @@ Farm games fake their economies: prices follow a curve someone wrote and the riv
 5. **Hatch a hen.** Open the shop (top bar) and buy a hen: an egg drops at the coop door, wobbles, cracks and hatches her.
 6. **Follow a receipt.** Open the ledger (top bar). A settled day shows **DAYS a-b**, the range its batch settled: press it to open the `settle_day` transaction on the testnet explorer. A day still waiting says **IN A BATCH** (ranges settle every 10 in-game days, 30 real minutes).
 7. **See the Feather odds.** Open https://yolkstreet.25th.dev/mint (no sign-in needed): the Feathers left of 777, each grade's odds of a hen at the reveal, the recent mints and all 777 numbers.
-8. **Sign in to mint a Feather.** A guest's Feather tickets are saved on the farm; minting one needs a wallet. Press **SAVE THIS FARM** (Settings, or your profile) and sign in with your email: the whole farm (coins, hens, machines, land, badges, tickets, records) moves into your account and a NEAR testnet wallet is made for you silently (no extension, no seed phrase). Rename the farm if you like (**KEEP** keeps the name), then **MINT** in the top bar mints a held ticket at once. Returning players use **SIGN IN** on the title.
+8. **Watch the agents think.** Open https://yolkstreet.25th.dev/brain (no sign-in needed; also **HOW AGENTS THINK** on the Market page and in the guide): the latest agent decisions, and the path each took through its graph, step by step.
+9. **Sign in to mint a Feather.** A guest's Feather tickets are saved on the farm; minting one needs a wallet. Press **SAVE THIS FARM** (Settings, or your profile) and sign in with your email: the whole farm (coins, hens, machines, land, badges, tickets, records) moves into your account and a NEAR testnet wallet is made for you silently (no extension, no seed phrase). Rename the farm if you like (**KEEP** keeps the name), then **MINT** in the top bar mints a held ticket at once. Returning players use **SIGN IN** on the title.
+
+## Graph Sharding: how the agents think
+
+Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. Each decision is split into steps of the right kind: **script** steps (code, no model, no cost) do the sums and the checks, **decision** steps (Jev) pick one value from a fixed list, and **agent** steps (an LLM) run only where a step needs words or judgement, each on the cheapest model that can do it. The four graphs are built in the OpenServ console from the prompts in [docs/graphs/](docs/graphs/) and called by their `gr_` id as the model on SERV's Responses API (`apps/server/src/ai/graph-client.ts`).
+
+| Graph | Runs when | Nodes (script / decision / agent) | Agent models |
+|---|---|---|---|
+| **agent-day** | an agent's day matters: its first look, a hard day, a 15% price move (at most once in 3 in-game days) | 6 (3 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
+| **haggle-round** | chained from an agent-day OFFER: the agent's answer to a player's counter, prepared with the offer so the card answers at once | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
+| **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-5.4-mini` writes the note, `gpt-6-luna` checks it |
+| **rival-entry** | when a new AI farm could open (eggs short, or a rival bust, and room under the cap) | 3 (2 / 1 / 0) | none: two scripts and one Jev decision |
+
+```mermaid
+flowchart LR
+  close(["day close"]) --> day
+  subgraph day["agent-day"]
+    a1["read snapshot<br/>script"]:::script --> a2["skip check<br/>script"]:::script --> a3{"market regime<br/>Jev"}:::decision --> a4{"pick move<br/>Jev"}:::decision --> a5("fill numbers<br/>gpt-6-luna"):::agent --> a6["check action<br/>script"]:::script
+    a4 -->|HOLD| a6
+    a2 -->|skip| a6
+  end
+  subgraph hag["haggle-round"]
+    h1["margin<br/>script"]:::script --> h2{"respond<br/>Jev"}:::decision --> h3("counter<br/>gpt-6-luna"):::agent --> h4["clamp<br/>script"]:::script
+    h2 -->|ACCEPT, WALK| h4
+  end
+  a6 -->|OFFER: chained| h1
+  h4 --> card[["the card's counter"]]
+  subgraph wk["weekly-strategy"]
+    w1["week summary<br/>script"]:::script --> w2("strategy note<br/>gpt-5.4-mini"):::agent --> w3("quality check<br/>gpt-6-luna"):::agent --> w4["store note<br/>script"]:::script
+  end
+  w4 -->|read next day| a1
+  subgraph ent["rival-entry"]
+    e1["signals<br/>script"]:::script --> e2{"enter or wait<br/>Jev"}:::decision -->|ENTER| e3["pick entrant<br/>script"]:::script
+  end
+  close --> ent
+  classDef script fill:#5c9e3a,stroke:#2a160c,color:#2a160c
+  classDef decision fill:#f2c94c,stroke:#2a160c,color:#2a160c
+  classDef agent fill:#5aa7d8,stroke:#2a160c,color:#2a160c
+```
+
+**How they chain.** When agent-day answers OFFER, the game sends that offer straight on through haggle-round (the agent's answer to the counter a player most often makes) and keeps it on the card, so a player's first counter is answered at once; both runs are recorded together. Each week's weekly-strategy note is read by the agent's next agent-day runs.
+
+**Fallbacks.** A graph whose id is unset, which fails (any non-2xx, a timeout, a pause for a tool) or whose answer fails its checks goes to one plain SERV call (the old single prompt, strict JSON schema), and that to the rule strategy. Every answer is checked again in code before it touches the game (`apps/server/src/agents/graph-steps.ts` mirrors the script steps). The same `LLM_DAILY_CAP_USD` (1.50) covers graph runs and plain calls; once a reserve does not fit, nothing is called until 00:00 UTC.
+
+**Every decision leaves a trace** (`graph_runs`): its path (graph, plain or rules), each step with its node type, model, output and cost, the input and output (no ids, keys or emails; farms by public name), tokens and the chained run. The public page **[HOW AGENTS THINK](https://yolkstreet.25th.dev/brain)** draws the four graphs and lights the path each recent decision took.
+
+**Live figures.** The graphs are being built in the console; until their ids are set, every decision takes the plain SERV call. This paragraph is filled from the media kit's `summary.json` once they run live.
+
+<details>
+<summary><b>The four graphs in full</b>: each graph's diagram and node table, and how to rebuild them in the OpenServ console</summary>
+
+**Rebuild a graph** (console.openserv.ai, Graphs, New graph): paste `docs/graphs/<name>-graph-prompt.txt` as the system prompt, paste `docs/graphs/<name>.output.schema.json` as the Custom output schema, leave the agent model at `gpt-6-luna`, Generate, then check each step's type against its node table below and pin `gpt-5.4-mini` (effort low) on weekly-strategy's STRATEGY NOTE. Copy the `gr_` id into the env key named in the table's heading. Full steps: [docs/graphs/README.md](docs/graphs/README.md).
+
+### AGENT DAY (`agent-day`, env `GRAPH_AGENT_DAY_ID`)
+
+One agent's move for the coming day, on the days that matter. 6 nodes: 3 script, 2 decision, 1 agent.
+
+| Step | Node | Type | Model | What it does | Why this type |
+| --- | --- | --- | --- | --- | --- |
+| 1 | READ SNAPSHOT (`read_snapshot`) | Script | none (code) | Checks the market snapshot and works out the price ratio, the stock and coin buffers, feed days, the moves this role may make and the bounds of each. | Arithmetic and validation: exact, free and testable in code. |
+| 2 | SKIP CHECK (`skip_check`) | Script | none (code) | When nothing meaningful changed or nothing can be done, answers HOLD with no model call. | A fixed rule, not a judgement: no model needed. |
+| 3 | MARKET REGIME (`regime`) | Decision (Jev) | `jev-latest` | Classifies the market from the price ratio, supply over demand and the trend. Cases: GLUT, BALANCED, SHORTAGE, CRASH. | Picking one label from structured numbers: what Jev is for. |
+| 4 | PICK MOVE (`move`) | Decision (Jev) | `jev-latest` | Picks the day's move from the regime, the buffers, the role and the personality. Cases: HOLD, SELL, BUY_FEED, OFFER. | A choice from a fixed list of four. |
+| 5 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort minimal | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |
+| 6 | CHECK ACTION (`check_action`) | Script | none (code) | Validates the action against the schema, clamps it to the caps and bounds, and rejects anything else. | Safety has to be exact: code, never a model. |
+
+```mermaid
+flowchart LR
+  read_snapshot["READ SNAPSHOT<br/>code, no model"]:::script
+  skip_check["SKIP CHECK<br/>code, no model"]:::script
+  regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
+  move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
+  fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
+  check_action["CHECK ACTION<br/>code, no model"]:::script
+  read_snapshot --> skip_check
+  skip_check -->|go| regime
+  skip_check -->|skip| check_action
+  regime --> move
+  move -->|SELL, BUY_FEED, OFFER| fill
+  move -->|HOLD| check_action
+  fill --> check_action
+  classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c
+```
+
+### HAGGLE ROUND (`haggle-round`, env `GRAPH_HAGGLE_ID`)
+
+An agent's answer to a player's counter: accept, counter or walk. 4 nodes: 2 script, 1 decision, 1 agent.
+
+| Step | Node | Type | Model | What it does | Why this type |
+| --- | --- | --- | --- | --- | --- |
+| 1 | MARGIN (`margin`) | Script | none (code) | Works out the player's ask against the agent's floor and opening price, the round and the goodwill score. | Plain arithmetic: code. |
+| 2 | RESPOND (`respond`) | Decision (Jev) | `jev-latest` | Accepts, counters or walks from the margin, the personality and the goodwill. Cases: ACCEPT, COUNTER, WALK. | One of three outcomes from structured numbers: Jev. |
+| 3 | COUNTER (`counter`) | Agent | `gpt-6-luna`, effort minimal | Only on COUNTER: a counter price and one line in character. | A short line in a voice: a small model, and only when needed. |
+| 4 | CLAMP (`clamp`) | Script | none (code) | Clamps the counter between the floor and the opening price, never past the player's ask. | A hard limit: code. |
+
+```mermaid
+flowchart LR
+  margin["MARGIN<br/>code, no model"]:::script
+  respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
+  counter("COUNTER<br/>gpt-6-luna, effort minimal"):::agent
+  clamp["CLAMP<br/>code, no model"]:::script
+  margin --> respond
+  respond -->|COUNTER| counter
+  respond -->|ACCEPT, WALK| clamp
+  counter --> clamp
+  classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c
+```
+
+### WEEKLY STRATEGY (`weekly-strategy`, env `GRAPH_WEEKLY_ID`)
+
+An agent's strategy note for next week, from last week's numbers. 4 nodes: 2 script, 0 decision, 2 agent.
+
+| Step | Node | Type | Model | What it does | Why this type |
+| --- | --- | --- | --- | --- | --- |
+| 1 | WEEK SUMMARY (`week_summary`) | Script | none (code) | Sums the week: cash change, sales, margin, debts, deals, refusals and rivals busted. | Sums and differences: code. |
+| 2 | STRATEGY NOTE (`strategy`) | Agent | `gpt-5.4-mini`, effort low | Writes the strategy note for next week, in character. | The one open-ended step: the larger model, once a week per agent. |
+| 3 | QUALITY CHECK (`quality`) | Agent | `gpt-6-luna`, effort minimal | Checks the note against the agent's personality and the game's rules, and fixes it if needed. | A constrained check: a small model. |
+| 4 | STORE NOTE (`store_note`) | Script | none (code) | Validates the length and fields and returns the note to store. | A format check: code. |
+
+```mermaid
+flowchart LR
+  week_summary["WEEK SUMMARY<br/>code, no model"]:::script
+  strategy("STRATEGY NOTE<br/>gpt-5.4-mini, effort low"):::agent
+  quality("QUALITY CHECK<br/>gpt-6-luna, effort minimal"):::agent
+  store_note["STORE NOTE<br/>code, no model"]:::script
+  week_summary --> strategy
+  strategy --> quality
+  quality --> store_note
+  classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c
+```
+
+### RIVAL ENTRY (`rival-entry`, env `GRAPH_RIVAL_ENTRY_ID`)
+
+Whether a new AI farm opens on Yolk Street today, and which. 3 nodes: 2 script, 1 decision, 0 agent.
+
+| Step | Node | Type | Model | What it does | Why this type |
+| --- | --- | --- | --- | --- | --- |
+| 1 | SIGNALS (`signals`) | Script | none (code) | Counts the shortage days, the players and AI farms open, the room under the cap and recent busts. | Counting: code. |
+| 2 | ENTER OR WAIT (`enter`) | Decision (Jev) | `jev-latest` | Decides whether a new rival enters today, from the signals. Cases: ENTER, WAIT. | A yes or no from structured numbers: Jev. |
+| 3 | PICK ENTRANT (`pick_entrant`) | Script | none (code) | On ENTER, picks the personality, name and starting stock from the game config. | A lookup in config: code. |
+
+```mermaid
+flowchart LR
+  signals["SIGNALS<br/>code, no model"]:::script
+  enter{"ENTER OR WAIT<br/>Jev: ENTER, WAIT"}:::decision
+  pick_entrant["PICK ENTRANT<br/>code, no model"]:::script
+  signals --> enter
+  enter -->|ENTER| pick_entrant
+  classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
+  classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c
+```
+
+</details>
 
 ## How NEAR fits, per track
 
@@ -27,7 +187,7 @@ One contract, **`play.coys-game.testnet`** (version 6, Rust `near-sdk` 5.30.1, w
 
 **Games With Real Economies.** Eggs are NEP-245 tokens (`egg-white`, `egg-cream`, `egg-brown`, `egg-golden`) held by player and agent wallets. An in-game day is 3 real minutes; every 10 closed days settle in one owner-only `settle_day` call that mints, moves and burns the eggs and carries the SHA-256 of those days' full records (supply, price multiplier, every farm's net). The contract keeps only a fixed-size head per season. Check: `season_head({"season": "s1"})`, `mt_batch_supply`, `late_days({"season": "s1"})`. Receipt: [`5Js9kNyp...`](https://testnet.nearblocks.io/txns/5Js9kNyp7T18UMtp9jm5Ke3rDChWXccKqvgeFBYTZrvY), `s1` days 1033 to 1042 in one call.
 
-**Agent Economy.** Seven AI agents (two rival farms, two feed suppliers, three egg buyers) run businesses with their own cash, memory and a sub-account wallet of the game account; the eggs they buy settle to their wallets, and a Bakery contract delivery moves egg tokens from the player's wallet to the Bakery's. Agent decisions run on a provider chain: NEAR AI Cloud is the primary model, SERV Reasoning is the fallback, and rule-based strategies are the last resort, all under a hard daily spend cap. Check: `mt_batch_balance_of({"account_id": "oldmoney1.play.coys-game.testnet", "token_ids": ["egg-white", "egg-cream", "egg-brown", "egg-golden"]})` shows the eggs a wallet held at the last settled range (any of `bakery1`, `loyalist1`, `oldmoney1`, `squeezer1`, `trader1`, `upstart1`, `wholesaler1`; the Bakery's empties when it bakes). Wallet: [`bakery1.play.coys-game.testnet`](https://testnet.nearblocks.io/address/bakery1.play.coys-game.testnet).
+**Agent Economy.** Seven AI agents (two rival farms, two feed suppliers, three egg buyers) run businesses with their own cash, memory and a sub-account wallet of the game account; the eggs they buy settle to their wallets, and a Bakery contract delivery moves egg tokens from the player's wallet to the Bakery's. Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. Check: `mt_batch_balance_of({"account_id": "oldmoney1.play.coys-game.testnet", "token_ids": ["egg-white", "egg-cream", "egg-brown", "egg-golden"]})` shows the eggs a wallet held at the last settled range (any of `bakery1`, `loyalist1`, `oldmoney1`, `squeezer1`, `trader1`, `upstart1`, `wholesaler1`; the Bakery's empties when it bakes). Wallet: [`bakery1.play.coys-game.testnet`](https://testnet.nearblocks.io/address/bakery1.play.coys-game.testnet).
 
 **NFTs That Do Something.** Hens are never minted. Feathers are NEP-171 tokens, 777 at most, enforced on chain: each is a claim ticket for one of the 777 Founding Hens planned for the mainnet launch. Farm milestones win tickets; minting one costs 25 in-game coins, draws a random free number from a seed anyone can replay, and the game pays the gas: the owner-only `mint_feather` mints it at once to the player's wallet with its card image and hash in the token. Its grade (Fluff, Plume, Quill or Golden Quill) comes from the farm's record and sets its odds at the reveal, whose provenance was fixed in advance with `commit_provenance`. Check: `feather_supply()`, `nft_token({"token_id": "001"})`. Receipt: [`3nL5mUUQ...`](https://testnet.nearblocks.io/txns/3nL5mUUQkbVPuCtLVbUabD8sFD5GFNg62BASB3wzLzoD) mints Feather #001 of 777, a Quill, to a player's wallet (in the `s1` settlement of day 577, before version 6 moved mints to `mint_feather`).
 
@@ -45,9 +205,11 @@ flowchart TB
     S["Settlement<br/>10 closed days per batch"]
   end
   DB[("Postgres<br/>one season")]
-  subgraph Chain["Agent provider chain, hard daily spend cap"]
-    N["NEAR AI Cloud<br/>primary"] --> SV["SERV Reasoning<br/>fallback"] --> R["rule strategies<br/>last resort"]
+  subgraph Chain["SERV Reasoning by OpenServ, hard daily spend cap"]
+    N["Graph Sharding graphs<br/>agent-day, haggle-round,<br/>weekly-strategy, rival-entry"] --> SV["plain SERV call<br/>fallback"] --> R["rule strategies<br/>last resort"]
   end
+  T[("graph_runs<br/>decision traces")]
+  BR["HOW AGENTS THINK<br/>/brain"]
   subgraph NEAR["NEAR testnet: play.coys-game.testnet"]
     K["game contract v6<br/>NEP-245 eggs, NEP-171 Feathers"]
     W["agent sub-account wallets<br/>and player wallets"]
@@ -56,6 +218,8 @@ flowchart TB
   PV -->|access token| G
   G <--> DB
   A -->|decide| N
+  A -->|trace| T
+  T --> BR
   A -->|validated actions| G
   G -->|day close| S
   S -->|"settle_day, one call per range"| K
@@ -89,7 +253,7 @@ npm ci --ignore-scripts
 npm run dev        # server on port 8787, client on http://localhost:5173
 ```
 
-Every variable is optional for local play (`.env.example` names them all). Without `PRIVY_APP_ID` a labelled local dev login asks for a name; without `NEAR_TESTNET_ACCOUNT_ID` and `NEAR_TESTNET_PRIVATE_KEY` each settlement is a recorded no-op; without `NEARAI_API_KEY` and `SERV_API_KEY` the agents run on their rule strategies. Production also needs `NODE_ENV=production`, `GAME_SEASON`, `SESSION_SECRET` and a Postgres `DATABASE_URL`; then `npm run build` and `npm start`.
+Every variable is optional for local play (`.env.example` names them all). Without `PRIVY_APP_ID` a labelled local dev login asks for a name; without `NEAR_TESTNET_ACCOUNT_ID` and `NEAR_TESTNET_PRIVATE_KEY` each settlement is a recorded no-op; without `SERV_API_KEY` the agents run on their rule strategies, and a graph is used only once its `GRAPH_*_ID` is set. Production also needs `NODE_ENV=production`, `GAME_SEASON`, `SESSION_SECRET` and a Postgres `DATABASE_URL`; then `npm run build` and `npm start`.
 
 ```sh
 npm run typecheck && npm run lint && npm test   # 485 tests; the Postgres ones need TEST_DATABASE_URL
@@ -99,7 +263,7 @@ cd contracts/coys-game && cargo test            # contract unit tests
 
 ## Hackathon disclosure
 
-Built in the NEAR HACKATHON window, 1 to 14 November 2026 (first commit 11 November). Libraries: React 19, PixiJS 8, anime.js 4, Privy, near-api-js 7, zod 4, ws, pg, PGlite, `near-sdk`, `near-contract-standards` and `near-sdk-contract-tools`, with Vite, Vitest and Playwright (exact versions pinned in the lockfiles). AI tooling: the code and docs were written with Claude Code at 25TH's direction (most commits carry its co-author line); the art and sounds were made in Spawn and are kept byte for byte in `iam25th1/coys-assets`, and newer art is derived from them by code (`scripts/derive-art/`); in play, the agents call NEAR AI Cloud and SERV Reasoning; the demo video's voice is kokoro-onnx. The dated build history is in [docs/build-log.md](docs/build-log.md).
+Built in the NEAR HACKATHON window, 1 to 14 November 2026 (first commit 11 November). Libraries: React 19, PixiJS 8, anime.js 4, Privy, near-api-js 7, zod 4, ws, pg, PGlite, `near-sdk`, `near-contract-standards` and `near-sdk-contract-tools`, with Vite, Vitest and Playwright (exact versions pinned in the lockfiles). AI tooling: the code and docs were written with Claude Code at 25TH's direction (most commits carry its co-author line); the art and sounds were made in Spawn and are kept byte for byte in `iam25th1/coys-assets`, and newer art is derived from them by code (`scripts/derive-art/`); in play, the agents call SERV Reasoning by OpenServ (its Graph Sharding graphs and plain calls; until 11 December 2026 NEAR AI Cloud was also in the chain); the demo video's voice is kokoro-onnx. The dated build history is in [docs/build-log.md](docs/build-log.md).
 
 ## License
 
@@ -118,7 +282,7 @@ Everything below opens on a click; none of it is needed to try the game.
 |---|---|
 | **Play loop** | Hens lay on a schedule; you collect, sell, buy hens, feed, coops and machines. One in-game day is 3 real minutes, and each day brings 2 to 4 decision cards from the agents. Everything on the farm is clickable; a first-run tour walks the loop by doing it, then a chain of goals pays coins for learning the rest. Every farm keeps a **profile** (eight tabs, a public version) and earns **76 cosmetic badges**; a bought hen hatches from an egg at the coop door, and a farm can buy more land. |
 | **Market** | One price multiplier for everyone, set by the whole market's daily supply against demand that grows with the number of farms. Instant street sales, a real order book with limit orders, and player-to-player trades, all on one **Market** page with seven tabs. |
-| **Agents** | Seven: two rival farms, two feed suppliers, three egg buyers. Each has its own wallet, memory and personality, decides once a day, pays a fee for each decision, remembers every deal, haggles in character, borrows, and can go bust. Agent decisions run on a provider chain: NEAR AI Cloud is the primary model, SERV Reasoning is the fallback, and rule-based strategies are the last resort, all under a hard daily spend cap. |
+| **Agents** | Seven: two rival farms, two feed suppliers, three egg buyers. Each has its own wallet, memory and personality, decides once a day, pays a fee for each decision, remembers every deal, haggles in character, borrows, and can go bust. Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. |
 | **Chain** | Hens are never minted. The beta mints **Feathers** (NEP-171 on NEAR testnet, **777 ever**, capped on chain): claim tickets for the 777 Founding Hens, planned to be revealed at the mainnet launch. Milestones win tickets; a player mints one into a Feather at once for 25 coins, and the game pays the testnet gas. Eggs are NEP-245 tokens, and every ten in-game days settle in one call that stores nothing new: a SHA-256 of those days' full records, kept in the game's database. Agents hold sub-account wallets. Players start at once as guests and sign in with email to keep the farm or mint; the wallet is made silently at sign-in. |
 | **Feel** | Squash and stretch, hitstop, screen shake, particles and layered sound on every action, portraits that talk with voice babble, and a reduce-motion switch. |
 
@@ -186,9 +350,9 @@ Each agent has its own cash, stock and **memory of every farm** (deals, value, r
 
 - Each agent sees a context: its cash and stock, its last reflection and reasons, the live market and recent history, the last three days' supply against demand, recent busts, how many AI and player farms are open, auction hens, its own farm (rivals), and a brief of every farm with its memory of it (`apps/server/src/agents/decision.ts`).
 - On the days that matter, a model gets a persona prompt and must answer with the decision JSON schema (`response_format: json_schema, strict`), which includes a public `reason` under 80 characters; routine days run on the rule strategy. Every decision, model or rules, goes through `validateDecision`: text cleaned and cut safely, then the schema, then only the agent's own role's parts, offers only to player farms it sees, fills only to orders it sees. Anything unusable falls back to the rule policy and the fallback is logged and counted.
-- The provider chain is NEAR AI Cloud, then SERV Reasoning, then the rules, each provider behind a breaker. Decisions go to the provider's cheap model (NEAR AI's main one on hard days); weekly reflections to its main one.
+- The chain is the decision's Graph Sharding graph on SERV Reasoning (when its `gr_` id is set), then one plain SERV call, then the rules; each graph and the plain call sit behind their own breaker. The plain call decides on `gpt-6-luna` and writes weekly notes on `gpt-5.4-mini`. See **Graph Sharding** above.
 - The game bounds every number: prices are shares of the live price within bands, quantities are capped by stock and cash, offers only reach real player farms, and every farm action goes through the same validated actions players use.
-- Spend caps: `LLM_DAILY_CAP_USD` (1.50) per UTC day for every provider and agent together, and per agent `LLM_AGENT_DAILY_CAP_USD` (a quarter of it) and `LLM_AGENT_DAILY_CALLS` (240, failed calls counted), tracked from token usage and each model's per-token price (`*_MAIN_PRICE`, `*_CHEAP_PRICE`, else the provider's own list, else the assumed prices). Each call reserves its prompt with a margin and a full reply first, so a cap is never crossed; past it, the agent uses rules until the next day. The old `NEARAI_` cap names are still read.
+- Spend caps: `LLM_DAILY_CAP_USD` (1.50) per UTC day for graph runs and plain calls of every agent together, and per agent `LLM_AGENT_DAILY_CAP_USD` (a quarter of it) and `LLM_AGENT_DAILY_CALLS` (240, failed calls counted), tracked from token usage and each model's per-token price (`SERV_MAIN_PRICE`, `SERV_CHEAP_PRICE`, `GRAPH_JEV_PRICE`, else SERV's published list). Each call or run reserves its worst case first, so a cap is never crossed; past it, the agents use rules until the next day.
 - Decisions apply in two phases: farm actions and restock before the market closes (their sales count today), then orders, fills and offers once tomorrow's price is set.
 
 </details>
@@ -330,14 +494,13 @@ The client never sends a balance or an outcome. It asks for actions; the only pr
 
 ## How NEAR fits in
 
-NEAR tools used: **Privy social login** (email, with a silent NEAR wallet), **NEAR AI Cloud** (the primary model for agent decisions, with SERV Reasoning as the fallback), **NEP-171** Feathers, **NEP-245** egg tokens, **sub-account agent wallets**, and **compact batched testnet settlement** (one call per ten in-game days, no storage per day).
+NEAR tools used: **Privy social login** (email, with a silent NEAR wallet), **NEP-171** Feathers, **NEP-245** egg tokens, **sub-account agent wallets**, and **compact batched testnet settlement** (one call per ten in-game days, no storage per day).
 
 | NEAR piece | What it does here | Status in this build |
 |---|---|---|
 | **Game contract on testnet** (`near-sdk` 5.30.1) | One contract on the game account: the Feathers (NEP-171, `near-contract-standards` 5.30.1, 777 ever, capped on chain), egg tokens (NEP-245, `near-sdk-contract-tools` 4.0.0 from the near org), `settle_day`, owner only, once per range of closed days of a season (ten by default), storing only a fixed-size head per season, and `mint_feather`, owner only, which mints one Feather at once. | **Live**, version 6, on `play.coys-game.testnet` (upgraded in place on 12 November 2026 to version 4, tx [`9jsFd4EA...`](https://testnet.nearblocks.io/txns/9jsFd4EAZc3nkE4v11x4poVTMhLyYzPpuZKrsCud9J4s), to version 5, tx [`4h7ZEQkP...`](https://testnet.nearblocks.io/txns/4h7ZEQkPG66zVmNrNvLr8W3b9dyBYmQoFibEBFCWuN92), and on 13 November to version 6, tx [`8aADyAiD...`](https://testnet.nearblocks.io/txns/8aADyAiDPopPb67ZnY9WATvLM6jz7XjyWAgocF9o174r); wasm built in CI with `cargo near`, sha256 `d6c85dd9...`), live season `s1`, with the founders provenance committed ([`JBoKNVa6...`](https://testnet.nearblocks.io/txns/JBoKNVa6Pi5jAb2BA4chAh8K43GGpWgw8AtHJy26b5AB)). The demo account `coys-game.testnet` stays on version 2 ([deploy/testnet.md](deploy/testnet.md)). |
 | **Agent wallets** (near-api-js 7.5.3) | Each agent gets a testnet sub-account of the game account (`bakery1.play.coys-game.testnet` and so on, on the live game), funded from it; its eggs settle to it. A contract delivery moves egg tokens from the player's wallet to the Bakery's. | **Live**: seven wallets, and a delivery proven on chain (below). |
 | **Privy social login** (docs.near.org social login) | Email sign-in; a NEAR testnet wallet is created silently with Privy's extended-chains API; the server verifies the ES256 access token with `jose`. That wallet holds the player's Feathers and eggs. | Wired. Needs `PRIVY_APP_ID` and the live domain in Privy's allowed domains. |
-| **NEAR AI Cloud** (OpenAI-compatible) | First in the agents' provider chain: decisions on the days that matter, as structured JSON output (`json_schema`, strict) checked against a zod schema, and a weekly reflection; anything unusable falls back to rules and is logged. One shared daily spend cap, and caps per agent. | Integrated as the primary model; SERV Reasoning is the fallback and the rule strategies the last resort. Needs `NEARAI_API_KEY` and account credits; `z-ai/glm-5.3-flash` for decisions, `Qwen/Qwen3.6-35B-A3B-FP8` for weekly reflections and hard days. Costs: [docs/agents.md](docs/agents.md). |
 
 **Testnet receipts.** Every link opens the transaction on the testnet explorer.
 
@@ -408,13 +571,13 @@ All optional for local play. Copy `.env.example` to `.env` at the repo root. Pro
 | `NEAR_TESTNET_RPC_URL`, `NEAR_GAME_CONTRACT_ID` | server | `https://test.rpc.fastnear.com`; the signing account |
 | `SETTLE_EVERY_DAYS` | server | 10: days settle in ranges of ten, one call each (1 settles every day on its own) |
 | `CHAIN_MINT_NEAR`, `CHAIN_MIN_BALANCE_NEAR`, `AGENT_ACCOUNT_FUNDING_NEAR` | server | 0.027 kept free per Feather mint (measured 0.0213, plus 25%); 0.1 margin, kept for settlement gas (about 50 ten-day range calls), under which mints and agent wallet links wait; 0.01 per new agent wallet |
-| `NEARAI_API_KEY`, `NEARAI_BASE_URL`, `NEARAI_MODEL`, `NEARAI_CHEAP_MODEL` | server | NEAR AI Cloud left out of the provider chain |
-| `NEARAI_MAIN_PRICE`, `NEARAI_CHEAP_PRICE` | server | `/v1/models`, else the assumed prices in `apps/server/src/agents/brain.ts` (USD per million tokens, "input,output") |
-| `SERV_API_KEY`, `SERV_BASE_URL`, `SERV_MODEL`, `SERV_CHEAP_MODEL` | server | SERV Reasoning left out of the chain; `https://inference-api.openserv.ai/v1`, `gpt-5.4-mini` (reflections), `gpt-6-luna` (decisions) |
+| `SERV_API_KEY`, `SERV_BASE_URL`, `SERV_MODEL`, `SERV_CHEAP_MODEL` | server | no model at all (the rules decide); `https://inference-api.openserv.ai/v1`, `gpt-5.4-mini` (reflections), `gpt-6-luna` (decisions) |
 | `SERV_REASONING_EFFORT` | server | `none` (or `low`, `medium`, `high`) |
 | `SERV_MAIN_PRICE`, `SERV_CHEAP_PRICE` | server | SERV's published prices in `apps/server/src/ai/serv.ts` (confirm them in the OpenServ console) |
-| `LLM_DAILY_CAP_USD` (old name `NEARAI_DAILY_SPEND_CAP_USD`, still read) | server | 1.50, every provider together |
-| `LLM_AGENT_DAILY_CAP_USD`, `LLM_AGENT_DAILY_CALLS` (old `NEARAI_AGENT_DAILY_` names still read) | server | a quarter of the shared cap; 240 calls, failed ones included |
+| `GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID` | server | that graph is skipped (its decisions take the plain SERV call); never logged |
+| `GRAPH_JEV_PRICE` | server | assumed 0.25,1.50 USD per million tokens for Jev (the console shows the real one on a decision step) |
+| `LLM_DAILY_CAP_USD` | server | 1.50, graph runs and plain calls together |
+| `LLM_AGENT_DAILY_CAP_USD`, `LLM_AGENT_DAILY_CALLS` | server | a quarter of the shared cap; 240 calls, failed ones included |
 | `LLM_PRICE_MOVE`, `LLM_DECISION_GAP_DAYS`, `LLM_CLOSE_BUDGET_SECONDS` | server | 0.15 (a 15% move asks a model); 3 in-game days between model decisions; 60 s of model calls per day close |
 | `ASSETS_DIR` | `npm run pack-assets` | required to re-pack |
 
@@ -471,7 +634,7 @@ docs/build-log.md    the dated build history
 
 - **Contract builds run in CI**: the first development machine (Windows, with Application Control) blocked the unsigned build scripts cargo compiles, so the contract is built and sandbox-tested on Linux in CI, and the deployed wasm is the CI artifact (its sha256 is committed and checked by the deploy script).
 - **Privy end to end** needs a real browser and inbox; the server and client sides are wired and tested headlessly up to the token check.
-- **Model decisions** depend on a provider answering: agent decisions run on a provider chain: NEAR AI Cloud is the primary model, SERV Reasoning is the fallback, and rule-based strategies are the last resort, all under a hard daily spend cap. A model is held to the same rules a rule strategy follows.
+- **Model decisions** depend on SERV answering. Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. A model is held to the same rules a rule strategy follows.
 - **Player credit default** is remembered and blocks further credit, but a player is never pushed below zero; agents always repay in full.
 - **Feather mints go one at a time** through `mint_feather`, each RPC call paced and retried with backoff; a mint that cannot go out yet (no wallet linked, the game account under its margin) waits and goes again when the wallet is linked or at the next day close.
 - **The live deploy** (Pier on the Mac, the tunnel, Render) is set up from [deploy/](deploy/); it is not run from this repository.
@@ -915,6 +1078,8 @@ archived privately.
 <summary><b>Agents that reflect, and AI farms that enter (13 November 2026)</b></summary>
 
 ## Agents that reflect, and AI farms that enter (13 November 2026)
+
+*This dated note describes the provider chain as it was on 13 November 2026. Since 11 December 2026 SERV Reasoning by OpenServ is the only provider, through Graph Sharding graphs: see **Graph Sharding** at the top.*
 
 **The agent loop.** Each agent decides once per in-game day from a compact observation (its cash and stock, the last
 three days' supply against demand, the multiplier's slope, recent busts, how many AI and player farms are open, its own
