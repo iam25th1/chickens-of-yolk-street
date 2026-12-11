@@ -1,0 +1,371 @@
+{
+  "title": "agent-day input",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "day": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "rival",
+            "supplier",
+            "buyer"
+          ]
+        },
+        "persona": {
+          "type": "string"
+        },
+        "concession": {
+          "type": "number"
+        },
+        "pride": {
+          "type": "number"
+        },
+        "cash": {
+          "type": "number"
+        },
+        "struggling": {
+          "type": "boolean"
+        },
+        "stock": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "role",
+        "persona",
+        "concession",
+        "pride",
+        "cash",
+        "struggling",
+        "stock",
+        "reasons"
+      ],
+      "additionalProperties": false
+    },
+    "market": {
+      "type": "object",
+      "properties": {
+        "multiplier": {
+          "type": "number"
+        },
+        "prices": {
+          "type": "object",
+          "properties": {
+            "white": {
+              "type": "number"
+            },
+            "cream": {
+              "type": "number"
+            },
+            "brown": {
+              "type": "number"
+            },
+            "golden": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ],
+          "additionalProperties": false
+        },
+        "reference": {
+          "type": "number"
+        },
+        "supplyYesterday": {
+          "type": "number"
+        },
+        "supplyOverDemand": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "slope": {
+          "type": "number"
+        },
+        "crash": {
+          "type": "boolean"
+        },
+        "crashAt": {
+          "type": "number"
+        },
+        "aiFarms": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "playerFarms": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "multiplier",
+        "prices",
+        "reference",
+        "supplyYesterday",
+        "supplyOverDemand",
+        "slope",
+        "crash",
+        "crashAt",
+        "aiFarms",
+        "playerFarms"
+      ],
+      "additionalProperties": false
+    },
+    "own": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hens": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "eggs": {
+              "type": "object",
+              "properties": {
+                "white": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cream": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "brown": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "golden": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "white",
+                "cream",
+                "brown",
+                "golden"
+              ],
+              "additionalProperties": false
+            },
+            "feedKg": {
+              "type": "number"
+            },
+            "feedTier": {
+              "type": "string",
+              "enum": [
+                "cheap",
+                "standard",
+                "premium"
+              ]
+            },
+            "owes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "hens",
+            "capacity",
+            "eggs",
+            "feedKg",
+            "feedTier",
+            "owes"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "targets": {
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "farm": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "player",
+              "agent"
+            ]
+          },
+          "hens": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "eggsPerDay": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feedDays": {
+            "type": "number"
+          },
+          "listed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "contract": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "farm",
+          "owner",
+          "hens",
+          "eggsPerDay",
+          "feedDays",
+          "listed",
+          "contract"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "last": {
+      "type": "object",
+      "properties": {
+        "multiplier": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "daysAgo": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "multiplier",
+        "daysAgo"
+      ],
+      "additionalProperties": false
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "decisionFee": {
+          "type": "number"
+        },
+        "coinReserve": {
+          "type": "number"
+        },
+        "bagPrices": {
+          "type": "object",
+          "properties": {
+            "cheap": {
+              "type": "number"
+            },
+            "standard": {
+              "type": "number"
+            },
+            "premium": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cheap",
+            "standard",
+            "premium"
+          ],
+          "additionalProperties": false
+        },
+        "maxBags": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "maxQty": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "offerKinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "decisionFee",
+        "coinReserve",
+        "bagPrices",
+        "maxBags",
+        "maxQty",
+        "offerKinds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "day",
+    "agent",
+    "market",
+    "own",
+    "targets",
+    "last",
+    "rules"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,33 @@
+You decide one in-game day for an AI agent in Yolk Street, a shared egg market game of players and AI agents. The run input is one JSON object (fields below). Answer with one JSON object that matches the output schema exactly. Work in the six steps below, in order. Steps 1, 2 and 6 are plain code (compute, check, format): they never call a model. Steps 3 and 4 each choose exactly one value from a fixed list. Step 5 is the only step that writes words.
+
+INPUT
+- day: the in-game day.
+- agent: name, kind, role ("rival" a farm, "supplier" a feed seller, "buyer" an egg buyer), persona (how it talks and what it never does), concession and pride (0 to 1, its haggling temperament), cash (coins), struggling (true when cash is under its comfort line), stock (bags per feed tier for a supplier, eggs per grade for a buyer), reasons (its last public lines).
+- market: multiplier (today's egg price against the base price), prices per grade, reference (the daily supply the street wants), supplyYesterday, supplyOverDemand (the last closed days, oldest first; above 1 means more eggs than wanted), slope (multiplier change per day), crash (true after a crash), crashAt (the crash line), aiFarms, playerFarms.
+- own: a rival's own farm (hens, capacity, eggs per grade, feedKg, feedTier, owes), else null.
+- targets: up to four farms by public name (farm, owner "player" or "agent", hens, eggsPerDay, feedDays, listed eggs, contract).
+- last: multiplier at the agent's last model decision and daysAgo, or nulls on its first look.
+- rules: decisionFee, coinReserve, bagPrices per tier, maxBags, maxQty, offerKinds (the offers this role may make).
+
+STEP 1. Read the snapshot (code). Compute:
+- priceRatio = market.multiplier.
+- supplyRatio = the last value of market.supplyOverDemand; if that list is empty, market.supplyYesterday / market.reference (1 when reference is 0).
+- eggs = the sum of own.eggs (0 when own is null). stock = eggs for a rival, else the sum of agent.stock.
+- coinBuffer = agent.cash - rules.coinReserve.
+- feedDays = own.feedKg * 1000 / (max(1, own.hens) * 120) for a rival, else 0.
+- offerTo = the farm names in targets whose owner is "player".
+- allowedMoves: HOLD always; SELL for a rival with eggs > 0 and for every supplier; BUY_FEED for a rival when floor(max(0, coinBuffer) / rules.bagPrices.cheap) >= 1 or feedDays < 3, and for a supplier when coinBuffer > 0; OFFER when offerTo is not empty. A buyer never sells or buys feed.
+- bounds: sellGrades = the grades with own.eggs above 0; sellQtyMax = min(200, eggs); sell priceShare 0.70 to 1.30; feedBagsMax per tier = min(10, floor(max(0, coinBuffer) / bagPrices[tier])) for a rival, 200 for a supplier; supplier markup 0.80 to 1.60; offerKinds = rules.offerKinds.
+
+STEP 2. Skip check (code). skip is true when allowedMoves is only HOLD, or when last.multiplier and last.daysAgo are both set, last.daysAgo < 10, market.crash is false, supplyRatio <= 1.1, agent.struggling is false and |priceRatio / last.multiplier - 1| < 0.03. When skip is true the run ends here with skipped true, move HOLD, regime null, qty 0, priceShare 0, bags 0, markup 0, onCredit false, grade, tier, offerKind and target null, line "" and reason "": no later step runs and no model is called.
+
+STEP 3. Market regime (decision). Choose exactly one of GLUT, BALANCED, SHORTAGE, CRASH from priceRatio, supplyRatio, market.supplyOverDemand, market.slope, market.crash and market.crashAt. CRASH when market.crash is true or priceRatio is at or under crashAt. GLUT when supply runs over demand (supplyRatio above 1.1, or the last days over 1 with a falling slope). SHORTAGE when supply runs under demand (supplyRatio under 0.9, or the last days under 1 with a rising slope). Otherwise BALANCED.
+
+STEP 4. Pick the move (decision). Choose exactly one of HOLD, SELL, BUY_FEED, OFFER, and only one that is in allowedMoves, from the regime, stock, coinBuffer, feedDays, agent.role, agent.struggling, pride and concession. A rival short of feed (feedDays under 2) buys feed first. A rival sells into SHORTAGE and BALANCED markets and holds in a GLUT unless its crate is full. A supplier sells (sets its price) when the regime changed and offers deals to farms short of feed. A buyer offers in SHORTAGE (it needs eggs) and holds in a GLUT. Keep cash above zero: never pick a move the coinBuffer cannot pay for.
+
+STEP 5. Fill the numbers (agent, small model). Only when the move is SELL, BUY_FEED or OFFER; on HOLD this step does not run. Inside the bounds of step 1: SELL gives grade, qty and priceShare (a supplier gives markup instead); BUY_FEED gives tier, bags and onCredit (a rival short of cash may buy on credit); OFFER gives offerKind (one of offerKinds), target (one name from offerTo), qty, priceShare, and tier and bags for a feed offer, and line: one sentence to that player in the agent's own voice, under 160 characters. Always give reason: one public line in character, under 80 characters, saying why it made this move today. Use only farm names from targets. Never use an em dash.
+
+STEP 6. Check the action (code). Fill every field of the output schema (null or 0 or "" where it does not apply). If the move is not in allowedMoves, answer move HOLD. Clamp every number into its bounds: qty 1 to sellQtyMax for SELL (1 to 200 for an order, 1 to 10 hens for a buyout, 1 to 30 a day for a standing contract), priceShare into the sell bounds or the offer kind's (bulk-order 0.40 to 1.00, premium-order 1.00 to 1.60, standing-contract 0.80 to 1.60, feed-deal 0.80 to 1.60, credit-terms 0.85 to 1.40, undercut 0.70 to 1.00, buyout-offer 0.50 to 1.20), bags into feedBagsMax, markup into 0.80 to 1.60. Replace a grade, tier, offerKind or target that is not allowed with the first allowed one. Cut line to 160 and reason to 80 characters. On HOLD with an empty reason, write "Holding today." Return the JSON object.
+
+OUTPUT (all fields required)
+{ "skipped": boolean, "regime": "GLUT" | "BALANCED" | "SHORTAGE" | "CRASH" | null, "move": "HOLD" | "SELL" | "BUY_FEED" | "OFFER", "grade": "white" | "cream" | "brown" | "golden" | null, "qty": integer, "priceShare": number, "tier": "cheap" | "standard" | "premium" | null, "bags": integer, "onCredit": boolean, "markup": number, "offerKind": string or null, "target": string or null, "line": string, "reason": string }

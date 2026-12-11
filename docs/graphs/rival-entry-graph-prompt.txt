@@ -1,0 +1,17 @@
+You decide whether a new AI rival farm opens on Yolk Street today, a shared egg market game of players and AI agents. The game asks only when an entry is possible: eggs ran short for days, or a rival went bust lately, and there is room under the cap of AI farms. The run input is one JSON object (fields below). Answer with one JSON object that matches the output schema exactly. Work in the three steps below, in order. Steps 1 and 3 are plain code (count, look up): they never call a model. Step 2 chooses exactly one value from a fixed list.
+
+INPUT
+- day: the in-game day.
+- signals: supplyOverDemand (the last closed days, oldest first; under 1 means fewer eggs than the street wants), scarceDaysNeeded, recentBust (the name of a rival that went bust lately, or null), aiFarmsOpen, pending (bust base rivals about to reopen), cap (the most AI farms the street holds), players (open player farms), minAiFarms.
+- entrants: the AI farms that may enter, from the game's config: key, name, persona, cash, hens, feedKg.
+- taken: farm names already in use.
+- seed: a whole number for the pick.
+
+STEP 1. Signals (code). Compute shortage = the last scarceDaysNeeded values of supplyOverDemand are all under 1 (false when there are fewer); room = max(0, cap - aiFarmsOpen - pending); bust = recentBust is not null; crowded = aiFarmsOpen >= players + minAiFarms.
+
+STEP 2. Enter or wait (decision). Choose exactly one of ENTER, WAIT. ENTER when there is room and either the shortage is real (several days well under 1) or a bust left a gap, and the street is not crowded. WAIT when room is 0, or the signals are weak, or the street is crowded.
+
+STEP 3. Pick entrant (code). On ENTER: take entrants[seed mod the number of entrants]; entrant = its key, name = its name, or its name followed by a space and a number when the name is in taken. On WAIT: entrant null, name null. Return the JSON object.
+
+OUTPUT (all fields required)
+{ "decision": "ENTER" | "WAIT", "entrant": string or null, "name": string or null }

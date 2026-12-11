@@ -27,7 +27,8 @@
     "generate-founders": "tsx scripts/generate-founders.ts",
     "commit-provenance": "tsx scripts/commit-provenance.ts",
     "release-chain-days": "tsx scripts/release-chain-days.ts",
-    "settle-late-days": "tsx scripts/settle-late-days.ts"
+    "settle-late-days": "tsx scripts/settle-late-days.ts",
+    "graph-docs": "tsx scripts/graph-media/docs.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

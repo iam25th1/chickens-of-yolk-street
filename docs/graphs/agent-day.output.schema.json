@@ -1,0 +1,136 @@
+{
+  "title": "agent-day output",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "skipped": {
+      "type": "boolean"
+    },
+    "regime": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "GLUT",
+            "BALANCED",
+            "SHORTAGE",
+            "CRASH"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "move": {
+      "type": "string",
+      "enum": [
+        "HOLD",
+        "SELL",
+        "BUY_FEED",
+        "OFFER"
+      ]
+    },
+    "grade": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "qty": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "priceShare": {
+      "type": "number"
+    },
+    "tier": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cheap",
+            "standard",
+            "premium"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bags": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "onCredit": {
+      "type": "boolean"
+    },
+    "markup": {
+      "type": "number"
+    },
+    "offerKind": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "undercut",
+            "buyout-offer",
+            "feed-deal",
+            "credit-terms",
+            "bulk-order",
+            "premium-order",
+            "standing-contract",
+            "glut-warning"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "target": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "line": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 80
+    }
+  },
+  "required": [
+    "skipped",
+    "regime",
+    "move",
+    "grade",
+    "qty",
+    "priceShare",
+    "tier",
+    "bags",
+    "onCredit",
+    "markup",
+    "offerKind",
+    "target",
+    "line",
+    "reason"
+  ],
+  "additionalProperties": false
+}

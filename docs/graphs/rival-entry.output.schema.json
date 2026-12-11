@@ -1,0 +1,32 @@
+{
+  "title": "rival-entry output",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "ENTER",
+        "WAIT"
+      ]
+    },
+    "entrant": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "decision",
+    "entrant",
+    "name"
+  ],
+  "additionalProperties": false
+}

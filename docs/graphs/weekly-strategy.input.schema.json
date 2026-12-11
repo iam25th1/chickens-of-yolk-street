@@ -1,0 +1,156 @@
+{
+  "title": "weekly-strategy input",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "rival",
+            "supplier",
+            "buyer"
+          ]
+        },
+        "persona": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "role",
+        "persona"
+      ],
+      "additionalProperties": false
+    },
+    "week": {
+      "type": "object",
+      "properties": {
+        "fromDay": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "toDay": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cashStart": {
+          "type": "number"
+        },
+        "cashNow": {
+          "type": "number"
+        },
+        "deals": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "refusals": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "bustsSeen": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "multiplierLow": {
+          "type": "number"
+        },
+        "multiplierHigh": {
+          "type": "number"
+        },
+        "glutDays": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "fromDay",
+        "toDay",
+        "cashStart",
+        "cashNow",
+        "deals",
+        "refusals",
+        "bustsSeen",
+        "multiplierLow",
+        "multiplierHigh",
+        "glutDays"
+      ],
+      "additionalProperties": false
+    },
+    "lastNote": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "trend": {
+      "type": "object",
+      "properties": {
+        "supplyOverDemand": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "slope": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "supplyOverDemand",
+        "slope"
+      ],
+      "additionalProperties": false
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "minChars": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "minChars",
+        "maxChars"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "agent",
+    "week",
+    "lastNote",
+    "reasons",
+    "trend",
+    "rules"
+  ],
+  "additionalProperties": false
+}

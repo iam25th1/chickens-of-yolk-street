@@ -1,0 +1,112 @@
+{
+  "title": "haggle-round input",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "persona": {
+          "type": "string"
+        },
+        "concession": {
+          "type": "number"
+        },
+        "pride": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "persona",
+        "concession",
+        "pride"
+      ],
+      "additionalProperties": false
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "agent_buys",
+        "agent_sells"
+      ]
+    },
+    "item": {
+      "type": "string"
+    },
+    "opening": {
+      "type": "number"
+    },
+    "floor": {
+      "type": "number"
+    },
+    "ask": {
+      "type": "number"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "maxRounds": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "maxAskStretch": {
+      "type": "number"
+    },
+    "goodwill": {
+      "type": "object",
+      "properties": {
+        "deals": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "refusals": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "hagglesWon": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "hagglesLost": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "deals",
+        "refusals",
+        "hagglesWon",
+        "hagglesLost"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "agent",
+    "side",
+    "item",
+    "opening",
+    "floor",
+    "ask",
+    "round",
+    "maxRounds",
+    "maxAskStretch",
+    "goodwill"
+  ],
+  "additionalProperties": false
+}
