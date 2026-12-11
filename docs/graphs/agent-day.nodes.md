@@ -6,7 +6,7 @@ One agent's move for the coming day, on the days that matter. 6 nodes: 3 script,
 | Step | Node | Type | Model | What it does | Why this type |
 | --- | --- | --- | --- | --- | --- |
 | 1 | READ SNAPSHOT (`read_snapshot`) | Script | none (code) | Checks the market snapshot and works out the price ratio, the stock and coin buffers, feed days, the moves this role may make and the bounds of each. | Arithmetic and validation: exact, free and testable in code. |
-| 2 | SKIP CHECK (`skip_check`) | Script | none (code) | When nothing meaningful changed or nothing can be done, answers HOLD with no model call. | A fixed rule, not a judgement: no model needed. |
+| 2 | SKIP CHECK (`skip_check`) | Script | none (code) | Compares today's market balance, cash, stock and price with the agent's last model decision; when nothing meaningful changed or nothing can be done, answers HOLD with no model call. The game runs this same check before any call. | A fixed rule, not a judgement: no model needed. |
 | 3 | MARKET REGIME (`regime`) | Decision (Jev) | `jev-latest` | Classifies the market from the price ratio, supply over demand and the trend. Cases: GLUT, BALANCED, SHORTAGE, CRASH. | Picking one label from structured numbers: what Jev is for. |
 | 4 | PICK MOVE (`move`) | Decision (Jev) | `jev-latest` | Picks the day's move from the regime, the buffers, the role and the personality. Cases: HOLD, SELL, BUY_FEED, OFFER. | A choice from a fixed list of four. |
 | 5 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort minimal | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |

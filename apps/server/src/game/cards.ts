@@ -20,7 +20,6 @@ import { num } from '../db/db';
 import { lineFor, personalityFor, replyFor, reserveFor } from '../agents/cast';
 import type { Offer } from '../agents/decision';
 import { haggleStep } from '../agents/haggle';
-import { parsePlan, type HagglePlan } from '../agents/graph-steps';
 import { offerTerms } from '../agents/offer-price';
 import {
   ActionError,
@@ -46,8 +45,8 @@ import { bumpStats } from './profile';
 export interface Candidate {
   agent: AgentRow;
   offer: Offer;
-  /** The haggle the agent prepared with this offer (haggle-round, chained from its agent-day). */
-  plan?: HagglePlan;
+  /** The trace of the decision that made this offer: a haggle-round run on its card is chained to it. */
+  trace?: string;
 }
 
 type Side = 'agent_buys' | 'agent_sells' | 'none';
@@ -84,7 +83,17 @@ interface CardRow {
   days: number | null;
   ref: string | null;
   line: string;
-  plan: HagglePlan | null;
+  /** The trace of the decision that made the offer (graph_runs id), or null. */
+  decisionTrace: string | null;
+}
+
+/** The agent's answer to a counter from haggle-round, run before the card's transaction (game.ts), for this round. */
+export interface CounterAnswer {
+  round: number;
+  response: 'ACCEPT' | 'COUNTER' | 'WALK';
+  /** Coins per unit, on COUNTER. */
+  price: number;
+  line: string;
 }
 
 const toCard = (r: Record<string, unknown>): CardRow => ({
@@ -105,7 +114,7 @@ const toCard = (r: Record<string, unknown>): CardRow => ({
   days: r.days === null || r.days === undefined ? null : num(r.days),
   ref: (r.ref as string | null) ?? null,
   line: String(r.line),
-  plan: parsePlan(r.haggle_plan),
+  decisionTrace: (r.decision_trace as string | null) ?? null,
 });
 
 export async function cardView(ctx: Ctx, c: CardRow): Promise<CardView> {
@@ -156,12 +165,12 @@ function score(kind: CardKind, unit: number, qty: number, crash: boolean): numbe
 export async function createCards(ctx: Ctx, candidates: Candidate[], playerTrades: { farmId: string; orderId: string }[]): Promise<number> {
   const m = await liveMultiplier(ctx);
   const crash = m <= ECONOMY.market.crashAt;
-  const byFarm = new Map<string, { agent: AgentRow | null; offer: Offer | null; plan?: HagglePlan; orderId?: string; s: number }[]>();
+  const byFarm = new Map<string, { agent: AgentRow | null; offer: Offer | null; trace?: string; orderId?: string; s: number }[]>();
   for (const c of candidates) {
     const p = offerTerms(c.offer, m);
     const list = byFarm.get(c.offer.farmId) ?? [];
     if (list.some((x) => x.agent?.id === c.agent.id)) continue;
-    list.push({ agent: c.agent, offer: c.offer, ...(c.plan ? { plan: c.plan } : {}), s: score(c.offer.kind, p.unit, p.qty, crash) });
+    list.push({ agent: c.agent, offer: c.offer, ...(c.trace ? { trace: c.trace } : {}), s: score(c.offer.kind, p.unit, p.qty, crash) });
     byFarm.set(c.offer.farmId, list);
   }
   for (const t of playerTrades) {
@@ -187,9 +196,9 @@ export async function createCards(ctx: Ctx, candidates: Candidate[], playerTrade
           item.offer.line.trim().slice(0, 160) ||
           lineFor(kind, item.offer.kind, { qty: p.qty, price: coins(p.unit), tier: p.tier ?? '', days: p.days ?? '', grade: p.grade ?? '', due });
         await ctx.q.query(
-          `INSERT INTO cards (id, farm_id, agent_id, kind, day, arrive_at_ms, offer_milli, reserve_milli, side, qty, grade, tier, days, line, haggle_plan)
+          `INSERT INTO cards (id, farm_id, agent_id, kind, day, arrive_at_ms, offer_milli, reserve_milli, side, qty, grade, tier, days, line, decision_trace)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
-          [newId(), farmId, item.agent.id, item.offer.kind, ctx.day, at, p.unit, reserve, p.side, p.qty, p.grade, p.tier, p.days, line, item.plan && p.side !== 'none' ? JSON.stringify(item.plan) : null],
+          [newId(), farmId, item.agent.id, item.offer.kind, ctx.day, at, p.unit, reserve, p.side, p.qty, p.grade, p.tier, p.days, line, item.trace ?? null],
         );
       } else if (item.orderId) {
         const order = await loadOrderById(ctx, item.orderId);
@@ -384,7 +393,7 @@ async function acceptCard(ctx: Ctx, farm: Farm, card: CardRow, unit: number, sta
 }
 
 /** A player's answer to a card. */
-export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: CardChoice, ask: number | undefined): Promise<void> {
+export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: CardChoice, ask: number | undefined, answer: CounterAnswer | null = null): Promise<void> {
   const [r] = await ctx.q.query('SELECT * FROM cards WHERE id = $1 AND farm_id = $2', [cardId, farm.id]);
   if (!r) throw new ActionError('not_found', 'card not found');
   const card = toCard(r);
@@ -414,16 +423,17 @@ export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: 
       const kind = agent.kind as AgentKind;
       const askMilli = toMilli(ask);
       let result = haggleStep({ offer: card.offerMilli, reserve: card.reserveMilli, round: card.round, side: card.side }, askMilli, personalityFor(kind, agent.entrant));
-      // the first counter gets the answer the agent prepared with its offer (haggle-round), within
-      // the same limits: an ask on its side of the floor is still accepted and an insult still walks
-      const plan = card.round === 0 ? card.plan : null;
+      // the agent's own answer from haggle-round for this round, within the same limits: code has
+      // already accepted an ask on its side of the floor and walked from an insult
       let planLine = '';
-      if (plan && result.outcome !== 'accept' && !(result.outcome === 'walk' && result.insulted)) {
-        if (plan.response === 'WALK') result = { outcome: 'walk', insulted: false };
+      if (answer && answer.round === card.round && result.outcome !== 'accept' && !(result.outcome === 'walk' && result.insulted)) {
+        if (answer.response === 'WALK') result = { outcome: 'walk', insulted: false };
         else {
-          const target = card.offerMilli + (card.reserveMilli - card.offerMilli) * (plan.response === 'ACCEPT' ? 1 : plan.concede);
+          const lo = Math.min(card.offerMilli, card.reserveMilli);
+          const hi = Math.max(card.offerMilli, card.reserveMilli);
+          const target = answer.response === 'ACCEPT' ? card.reserveMilli : Math.min(hi, Math.max(lo, toMilli(answer.price)));
           result = { outcome: 'counter', offer: card.side === 'agent_buys' ? Math.min(target, askMilli) : Math.max(target, askMilli) };
-          planLine = plan.line;
+          planLine = answer.line;
         }
       }
       if (result.outcome === 'accept') {

@@ -44,7 +44,11 @@ describe('configuration', () => {
       servReasoningEffort: 'none',
       graphIds: {},
       jevPrice: null,
+      targetCallsPerDay: 300,
+      noteHours: 168,
     });
+    expect(readInferenceConfig({ LLM_TARGET_CALLS_PER_DAY: '150', LLM_NOTE_HOURS: '24' })).toMatchObject({ targetCallsPerDay: 150, noteHours: 24 });
+    expect(() => readInferenceConfig({ LLM_TARGET_CALLS_PER_DAY: '1.5' })).toThrow(/whole number/);
     expect(readInferenceConfig({ LLM_DAILY_CAP_USD: '0.8' })).toMatchObject({ capUsd: 0.8, capFrom: 'LLM_DAILY_CAP_USD', agentCap: { usd: 0.2, calls: 240 } });
     const l = readInferenceConfig({ LLM_AGENT_DAILY_CAP_USD: '0.2', LLM_AGENT_DAILY_CALLS: '50', SERV_CHEAP_PRICE: '0.13,0.65', LLM_PRICE_MOVE: '0.2', LLM_DECISION_GAP_DAYS: '2', LLM_CLOSE_BUDGET_SECONDS: '30', SERV_REASONING_EFFORT: 'low' });
     expect(l).toMatchObject({ agentCap: { usd: 0.2, calls: 50 }, servCheapPrice: { input: 0.13, output: 0.65 }, priceMove: 0.2, gapDays: 2, closeBudgetMs: 30_000, servReasoningEffort: 'low' });

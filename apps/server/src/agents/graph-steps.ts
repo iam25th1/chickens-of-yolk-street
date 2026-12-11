@@ -23,8 +23,20 @@ export type Move = (typeof MOVES)[number];
 export const COIN_RESERVE = 5;
 /** Farms the graph sees at most: the ones an offer could go to first. */
 export const GRAPH_TARGETS = 4;
-/** In-game days without a model decision after which a day is never skipped. */
-export const STALE_DAYS = 10;
+/** In-game days without a model decision after which a day is never skipped (40: about two real hours). */
+export const STALE_DAYS = 40;
+
+/**
+ * The coarse state the gate compares: the market's balance (over: a glut or a crash; under: a
+ * shortage; even), the agent's cash (low: struggling; thin: under 20 coins spare; ok) and its stock
+ * (short: a rival under 2 days of feed or a supplier under 30 bags; full: a rival with over 4 eggs a
+ * hen in the crate; ok). A model is asked when one of them changed since its last model decision.
+ */
+export interface GateState {
+  market: 'over' | 'even' | 'under';
+  cash: 'low' | 'thin' | 'ok';
+  stock: 'short' | 'full' | 'ok';
+}
 
 const OFFER_KINDS: Record<AgentRole, readonly Offer['kind'][]> = {
   rival: ['undercut', 'buyout-offer'],
@@ -61,12 +73,12 @@ export interface AgentDayInput {
   };
   own: { hens: number; capacity: number; eggs: Record<EggGrade, number>; feedKg: number; feedTier: FeedTier; owes: number } | null;
   targets: { farm: string; owner: 'player' | 'agent'; hens: number; eggsPerDay: number; feedDays: number; listed: number; contract: boolean }[];
-  last: { multiplier: number | null; daysAgo: number | null };
+  last: { multiplier: number | null; daysAgo: number | null; state: GateState | null };
   rules: { decisionFee: number; coinReserve: number; bagPrices: Record<FeedTier, number>; maxBags: number; maxQty: number; offerKinds: readonly string[] };
 }
 
 /** What the graph is sent for one agent's day: its own numbers, the market, and up to four farms it could make an offer to. */
-export function agentDayInput(c: AgentContext, seen: { lastModelMultiplier?: number | null; lastModelDay?: number | null }): AgentDayInput {
+export function agentDayInput(c: AgentContext, seen: { lastModelMultiplier?: number | null; lastModelDay?: number | null; lastModelState?: GateState | null }): AgentDayInput {
   const p = personalityFor(c.agent.kind, c.agent.entrant);
   const targets = [...c.farms]
     .sort((a, b) => (b.owner === 'player' ? 1 : 0) - (a.owner === 'player' ? 1 : 0) || b.dailyEggs - a.dailyEggs)
@@ -121,6 +133,7 @@ export function agentDayInput(c: AgentContext, seen: { lastModelMultiplier?: num
     last: {
       multiplier: seen.lastModelMultiplier && seen.lastModelMultiplier > 0 ? r2(seen.lastModelMultiplier) : null,
       daysAgo: seen.lastModelDay === null || seen.lastModelDay === undefined ? null : c.day - seen.lastModelDay,
+      state: seen.lastModelState ?? null,
     },
     rules: {
       decisionFee: 0.5,
@@ -194,17 +207,80 @@ export function readSnapshot(input: AgentDayInput): Snapshot {
 }
 
 /**
- * Node skip_check: the day is skipped (HOLD, no model) when nothing can be done (HOLD is the only
- * move), or when nothing meaningful changed: a model decided lately, at about today's price, and the
- * market is neither crashing nor glutting and the agent is not struggling.
+ * The gate's state for today (see GateState). The market's balance has a margin, so supply hovering
+ * at a line does not flip it day after day: from even it turns over past 1.15 x demand and under
+ * below 0.85; once over (or under) it stays so until supply crosses back to demand (1.0). A crash
+ * (or a price at the crash line) is over at once.
  */
-export function skipCheck(input: AgentDayInput, s: Snapshot): { skip: boolean; why: string } {
+export function gateState(input: AgentDayInput, s: Snapshot, before: GateState | null = input.last.state): GateState {
+  const role = input.agent.role;
+  const r = s.supplyRatio;
+  const was = before?.market ?? 'even';
+  const market =
+    input.market.crash || s.priceRatio <= input.market.crashAt
+      ? 'over'
+      : was === 'over'
+        ? r >= 1
+          ? 'over'
+          : r < 0.85
+            ? 'under'
+            : 'even'
+        : was === 'under'
+          ? r <= 1
+            ? 'under'
+            : r > 1.15
+              ? 'over'
+              : 'even'
+          : r > 1.15
+            ? 'over'
+            : r < 0.85
+              ? 'under'
+              : 'even';
+  const cash = input.agent.struggling ? 'low' : s.coinBuffer < 20 ? 'thin' : 'ok';
+  const own = input.own;
+  const stock =
+    role === 'rival' && own
+      ? s.feedDays < 2
+        ? 'short'
+        : s.stock > own.hens * 4
+          ? 'full'
+          : 'ok'
+      : role === 'supplier' && s.stock < 30
+        ? 'short'
+        : 'ok';
+  return { market, cash, stock };
+}
+
+export interface GateOptions {
+  /** A move of the price ratio by this share since the last model decision is meaningful (LLM_PRICE_MOVE). */
+  priceMove: number;
+  /** In-game days a model decision stands at least (LLM_DECISION_GAP_DAYS). */
+  gapDays: number;
+  staleDays: number;
+}
+
+export const DEFAULT_GATE: GateOptions = { priceMove: 0.15, gapDays: 3, staleDays: STALE_DAYS };
+
+/**
+ * Node skip_check, and the gate the game runs before any model call (graph or plain): the day is
+ * skipped (HOLD on the rules' routine, no model) when nothing can be done, when a model decided
+ * within gapDays, or when nothing meaningful changed since its last model decision: the price ratio
+ * moved less than priceMove and the market, cash and stock states are the same. A first look, or a
+ * decision older than staleDays, is never skipped.
+ */
+export function skipCheck(input: AgentDayInput, s: Snapshot, when: GateOptions = DEFAULT_GATE): { skip: boolean; why: string } {
   if (s.allowed.length === 1) return { skip: true, why: 'nothing to act on' };
   const last = input.last;
-  if (last.multiplier === null || last.daysAgo === null || last.daysAgo >= STALE_DAYS) return { skip: false, why: last.multiplier === null ? 'first look' : 'stale' };
-  const calm = !input.market.crash && s.supplyRatio <= 1.1 && !input.agent.struggling;
-  if (calm && Math.abs(s.priceRatio / last.multiplier - 1) < 0.03) return { skip: true, why: 'nothing meaningful changed' };
-  return { skip: false, why: 'changed' };
+  if (last.multiplier === null || last.daysAgo === null) return { skip: false, why: 'first look' };
+  if (last.daysAgo < when.gapDays) return { skip: true, why: 'decided lately' };
+  if (last.daysAgo >= when.staleDays) return { skip: false, why: `no model decision for ${last.daysAgo} days` };
+  const changes: string[] = [];
+  if (Math.abs(s.priceRatio / last.multiplier - 1) >= when.priceMove) changes.push(`price ${last.multiplier} to ${s.priceRatio}`);
+  const now = gateState(input, s);
+  const before = last.state;
+  if (!before) changes.push('no earlier state');
+  else for (const k of ['market', 'cash', 'stock'] as const) if (now[k] !== before[k]) changes.push(`${k} ${before[k]} to ${now[k]}`);
+  return changes.length ? { skip: false, why: changes.join(', ') } : { skip: true, why: 'nothing meaningful changed' };
 }
 
 /** What an agent-day run may answer (fields it leaves out take these defaults). */
@@ -447,41 +523,6 @@ export function clampHaggle(i: HaggleInput, raw: unknown): HaggleOutput | null {
   if (out.response === 'WALK') out.price = 0;
   return out;
 }
-
-/**
- * A haggle prepared when the offer is made (chained from agent-day): the answer to the counter a
- * player most often makes, kept on the card as a share of the gap between the opening price and the
- * floor, so it carries over to the card's own numbers.
- */
-export interface HagglePlan {
-  response: HaggleResponse;
-  /** How far toward the floor the counter goes, 0 (the opening price) to 1 (the floor). */
-  concede: number;
-  line: string;
-  /** The graph_runs row of the haggle-round run. */
-  runId: string;
-}
-
-/** The counter a player most often makes: a quarter of the way past the agent's opening price. */
-export const expectedAsk = (opening: number, side: 'agent_buys' | 'agent_sells'): number => r2(side === 'agent_buys' ? opening * 1.25 : opening * 0.75);
-
-export const planFrom = (i: HaggleInput, out: HaggleOutput, runId: string): HagglePlan => ({
-  response: out.response,
-  concede: out.response === 'COUNTER' ? r2(clamp((out.price - i.opening) / (i.floor - i.opening || 1), 0, 1)) : out.response === 'ACCEPT' ? 1 : 0,
-  line: out.line,
-  runId,
-});
-
-export const parsePlan = (raw: unknown): HagglePlan | null => {
-  if (typeof raw !== 'string' || !raw) return null;
-  try {
-    const p = JSON.parse(raw) as Partial<HagglePlan>;
-    if (!p || !RESPONSES.includes(p.response as HaggleResponse) || typeof p.concede !== 'number') return null;
-    return { response: p.response as HaggleResponse, concede: clamp(p.concede, 0, 1), line: typeof p.line === 'string' ? cleanText(p.line, 160) : '', runId: String(p.runId ?? '') };
-  } catch {
-    return null;
-  }
-};
 
 // ---- weekly-strategy ---------------------------------------------------------------------------
 

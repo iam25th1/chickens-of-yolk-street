@@ -7,7 +7,7 @@ import { ECONOMY, GRAPHS } from '@coys/shared';
 import { ProviderChain } from '../src/ai/chain';
 import { GraphClient } from '../src/ai/graph-client';
 import { ServClient } from '../src/ai/serv';
-import { InferenceBudget, decide, entryVerdict, reflect, type BrainOptions } from '../src/agents/brain';
+import { InferenceBudget, decide, entryVerdict, haggleCounter, reflect, type BrainOptions } from '../src/agents/brain';
 import type { AgentContext, WeekNumbers } from '../src/agents/decision';
 import { graphReserveUsd, scrub } from '../src/agents/graph-brain';
 import { GRAPH_SCHEMAS } from '../src/agents/graph-schemas';
@@ -161,42 +161,54 @@ describe('agent-day through its graph', () => {
     await s.db.close();
   });
 
-  it('a day with nothing to act on is skipped here: no graph call, no model, HOLD by the routine', async () => {
+  it('a day with nothing to act on is held by code: no graph call, no plain call, no trace', async () => {
     const s = await setup({ answers: { 'agent-day': offerAnswer } });
     const c = bakery();
     const lonely = { ...c, farms: c.farms.filter((f) => f.owner !== 'player') };
     const input = agentDayInput(lonely, {});
     expect(skipCheck(input, readSnapshot(input))).toEqual({ skip: true, why: 'nothing to act on' });
-    const r = await decide(lonely, s.opts);
-    expect(r).toMatchObject({ brain: 'rules', fallback: false });
-    expect(s.graphCalls).toHaveLength(0);
-    const [row] = await rows(s.db);
-    expect(row).toMatchObject({ path: 'rules', summary: 'HOLD (skipped, no model): nothing to act on', cost_micro_usd: 0 });
+    expect(await decide(lonely, s.opts)).toMatchObject({ brain: 'rules', fallback: false });
+    expect([s.graphCalls.length, s.servCalls.length]).toEqual([0, 0]);
+    expect(await rows(s.db)).toHaveLength(0);
+    expect((await s.opts.budget.usage()).skipped).toBe(1);
     await s.db.close();
   });
 });
 
 describe('chained graphs', () => {
-  it('an agent-day OFFER goes on through haggle-round: the plan rides on the decision and both runs are stored, linked', async () => {
+  it('an OFFER makes no haggle run; a real counter runs haggle-round, chained to the decision that made the offer', async () => {
     const s = await setup({ answers: { 'agent-day': offerAnswer, 'haggle-round': counterAnswer } });
     const r = await decide(bakery(), s.opts);
-    expect(s.graphCalls.map((c) => c.graph)).toEqual(['agent-day', 'haggle-round']);
-    expect(r.haggle).toMatchObject({ farmId: 'player-1', kind: 'bulk-order', plan: { response: 'COUNTER', line: 'Meet me at {price}, neighbour.' } });
-    // the midpoint of the opening price and the floor, rounded to cents
-    expect(r.haggle?.plan.concede).toBeGreaterThanOrEqual(0.4);
-    expect(r.haggle?.plan.concede).toBeLessThanOrEqual(0.6);
-    const haggleInput = JSON.parse(String(s.graphCalls[1]?.body.instructions)) as { side: string; opening: number; floor: number; ask: number };
-    expect(haggleInput.side).toBe('agent_buys');
-    expect(haggleInput.floor).toBeGreaterThan(haggleInput.opening);
-    expect(haggleInput.ask).toBeCloseTo(haggleInput.opening * 1.25, 2);
+    expect(s.graphCalls.map((c) => c.graph)).toEqual(['agent-day']);
+    expect(r.gate).toEqual({ market: 'even', cash: 'ok', stock: 'ok' });
+    const c = bakery();
+    const out = await haggleCounter(
+      {
+        agent: { id: c.agent.id, name: c.agent.name, kind: c.agent.kind, entrant: null },
+        day: c.day,
+        decisionTrace: r.trace ?? null,
+        input: {
+          agent: { name: c.agent.name, kind: c.agent.kind, persona: 'p', concession: 0.4, pride: 0.3 },
+          side: 'agent_buys',
+          item: '20 any eggs',
+          opening: 0.9,
+          floor: 1.0,
+          ask: 1.2,
+          round: 0,
+          maxRounds: 3,
+          maxAskStretch: 0.8,
+          goodwill: { deals: 2, refusals: 0, hagglesWon: 0, hagglesLost: 1 },
+        },
+      },
+      s.opts,
+    );
+    expect(out).toEqual({ response: 'COUNTER', price: 0.95, line: 'Meet me at {price}, neighbour.' });
     const all = await rows(s.db);
     expect(all.map((x) => [x.graph, x.path])).toEqual([
       ['agent-day', 'graph'],
       ['haggle-round', 'graph'],
     ]);
     expect(all[1]?.chain_id).toBe(all[0]?.id);
-    expect(r.haggle?.plan.runId).toBe(all[1]?.id);
-    // the public view nests the haggle under its day
     const [top] = await latestRuns(s.db);
     expect(top?.chained.map((k) => k.graph)).toEqual(['haggle-round']);
     expect(planReply('Meet me at {price}, neighbour.', '1.10')).toBe('Meet me at 1.10, neighbour.');
@@ -204,7 +216,7 @@ describe('chained graphs', () => {
     await s.db.close();
   });
 
-  it('in a game: the prepared counter answers the first counter on the card at once', async () => {
+  it('in a game: a real counter on the card is answered by haggle-round; an ask code can accept makes no call', async () => {
     const graphCalls: { graph: string; body: Record<string, unknown> }[] = [];
     const graphs = new GraphClient({
       apiKey: 'serv-test-key',
@@ -224,21 +236,24 @@ describe('chained graphs', () => {
     const { playerId, farmId } = await t.game.ensurePlayer('dev', 'device-graph', 'Gina');
     t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;
     await t.game.endDay();
-    expect(graphCalls.some((c) => c.graph === 'haggle-round')).toBe(true);
-    const planned = await t.db.query('SELECT id, line FROM cards WHERE farm_id = $1 AND haggle_plan IS NOT NULL', [farmId]);
-    expect(planned.length).toBeGreaterThan(0);
+    expect(graphCalls.some((c) => c.graph === 'haggle-round')).toBe(false);
+    const traced = await t.db.query("SELECT id, decision_trace FROM cards WHERE farm_id = $1 AND decision_trace IS NOT NULL AND side <> 'none'", [farmId]);
+    expect(traced.length).toBeGreaterThan(0);
     // every card has arrived by the day's end
     t.clock.t = t.game.getClock().dayStartedAt + Math.floor(ECONOMY.day.lengthMs * 0.95);
     await t.game.tick();
-    const card = (await t.game.getFarmState(farmId)).cards.find((c) => c.id === planned[0]?.id);
+    const card = (await t.game.getFarmState(farmId)).cards.find((c) => c.id === traced[0]?.id);
     expect(card?.status).toBe('open');
     if (!card) return;
     const ask = (card.offerMilli * 1.2) / 1000;
     expect(await t.game.act(playerId, { t: 'respondCard', rid: 'g1', cardId: card.id, choice: 'counter', ask })).toMatchObject({ ok: true });
+    expect(graphCalls.filter((c) => c.graph === 'haggle-round')).toHaveLength(1);
     const after = (await t.game.getFarmState(farmId)).cards.find((c) => c.id === card.id);
     expect(after?.round).toBe(1);
     expect(after?.line).toMatch(/^Meet me at \d+\.\d\d, neighbour\.$/);
     expect(after?.offerMilli).toBeGreaterThan(card.offerMilli);
+    const [h] = await t.db.query("SELECT chain_id, path FROM graph_runs WHERE graph = 'haggle-round'");
+    expect(h).toMatchObject({ chain_id: traced[0]?.decision_trace, path: 'graph' });
     // the AI tag follows the live mode: the graphs answered
     expect((await t.game.getMarketState()).aiMode).toBe('graph');
     const page = await t.game.brainPage();
@@ -246,6 +261,8 @@ describe('chained graphs', () => {
     expect(page.graphs).toEqual({ 'agent-day': true, 'haggle-round': true, 'weekly-strategy': false, 'rival-entry': false });
     expect(page.totals.graphRuns).toBeGreaterThan(0);
     expect(page.totals.codeSteps).toBeGreaterThan(0);
+    expect(page.totals.target).toBe(300);
+    expect(page.runs.some((r) => r.chained.some((k) => k.graph === 'haggle-round'))).toBe(true);
     expect(JSON.stringify(page)).not.toMatch(/gr_test|serv-test-key|farmId|request_id|run-test-1|@/);
     await t.db.close();
   }, 60_000);
@@ -260,6 +277,11 @@ describe('weekly-strategy and rival-entry', () => {
     const [row] = await rows(s.db);
     const steps = (typeof row?.steps === 'string' ? JSON.parse(row.steps) : row?.steps) as { node: string }[];
     expect(steps.map((x) => x.node)).toEqual(['week_summary', 'strategy', 'quality', 'store_note']);
+    // a model writes an agent's note once a real week: an hour after the last, the template, no call
+    const calls = s.graphCalls.length;
+    expect(await reflect(bakery(), week, s.opts, { lastNoteAt: Date.UTC(2026, 11, 11, 11) })).toMatchObject({ brain: 'rules', fallback: false });
+    expect(s.graphCalls).toHaveLength(calls);
+    expect(await reflect(bakery(), week, s.opts, { lastNoteAt: Date.UTC(2026, 11, 4, 11) })).toMatchObject({ brain: 'graph' });
     const t = await setup({ answers: { 'weekly-strategy': () => ({ note: 'ok' }) } });
     expect(await reflect(bakery(), week, t.opts)).toMatchObject({ brain: 'serv' });
     expect((await rows(t.db))[0]).toMatchObject({ path: 'plain', why: expect.stringContaining('store_note') });

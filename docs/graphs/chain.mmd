@@ -25,7 +25,7 @@ flowchart LR
   d_move -->|HOLD| d_check_action
   d_fill --> d_check_action
   end
-  subgraph H["HAGGLE ROUND (chained from an OFFER)"]
+  subgraph H["HAGGLE ROUND (a player's real counter)"]
   h_margin["MARGIN<br/>code, no model"]:::script
   h_respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
   h_counter("COUNTER<br/>gpt-6-luna, effort minimal"):::agent
@@ -42,12 +42,12 @@ flowchart LR
   e_signals --> e_enter
   e_enter -->|ENTER| e_pick_entrant
   end
-  card[["CARD on the player's farm: the prepared counter answers at once"]]
+  card[["CARD on a player's farm, keeping the decision's trace"]]
   close --> W
   W -->|its note, read next day| d_read_snapshot
   close --> d_read_snapshot
-  d_check_action -->|OFFER: chained run| h_margin
-  h_clamp --> card
+  d_check_action -->|OFFER| card
+  card -->|a player counters| h_margin
   close --> e_signals
   classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c

@@ -234,6 +234,10 @@ export function AgentBrain({ onClose, closeLabel }: { onClose: () => void; close
             TODAY {t.runs} DECISIONS ({t.graphRuns} GRAPH, {t.plainRuns} PLAIN, {t.rulesRuns} RULES)
           </span>
           <span>{codeShare}% OF STEPS RAN AS CODE</span>
+          <span>{t.held} AGENT DAYS HELD BY CODE (NO CALL)</span>
+          <span>
+            {t.backed} OF {t.target} MODEL-BACKED DECISIONS
+          </span>
           <span>{t.modelCalls} MODEL CALLS</span>
           <span>
             {usd(t.spendUsd)} OF {t.capUsd.toFixed(2)} USD CAP

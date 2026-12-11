@@ -13,8 +13,9 @@ JSON in `instructions`). The game uses a graph only once its id is set in the se
 | weekly-strategy | [weekly-strategy-graph-prompt.txt](weekly-strategy-graph-prompt.txt) | [weekly-strategy.output.schema.json](weekly-strategy.output.schema.json) | [weekly-strategy.input.schema.json](weekly-strategy.input.schema.json) | [weekly-strategy.mmd](weekly-strategy.mmd) | [weekly-strategy.nodes.md](weekly-strategy.nodes.md) | `GRAPH_WEEKLY_ID` |
 | rival-entry | [rival-entry-graph-prompt.txt](rival-entry-graph-prompt.txt) | [rival-entry.output.schema.json](rival-entry.output.schema.json) | [rival-entry.input.schema.json](rival-entry.input.schema.json) | [rival-entry.mmd](rival-entry.mmd) | [rival-entry.nodes.md](rival-entry.nodes.md) | `GRAPH_RIVAL_ENTRY_ID` |
 
-How the graphs chain: [chain.mmd](chain.mmd). When agent-day answers OFFER, the game sends that offer
-on through haggle-round at once and keeps the answer on the card; both runs are recorded together.
+How the graphs chain: [chain.mmd](chain.mmd). An agent-day OFFER becomes a card that keeps the run's
+trace; when the player counters, haggle-round answers it and is recorded on that same decision. The
+game runs agent-day's skip check before any call, so an ordinary day never reaches a model.
 
 ## How the work is split
 

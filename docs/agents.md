@@ -81,9 +81,10 @@ model on SERV's Responses API (`POST /v1/responses`, the input as JSON in `instr
 agent-day's first two steps (the snapshot and the skip check) also run in the game before the call, so a
 day that would be skipped costs nothing; its answer (a move: HOLD, SELL, BUY_FEED or OFFER, and its
 numbers) is checked again in code (`checkAction`) and laid over the rule strategy's routine (feed,
-restock, buy orders). An OFFER is chained into haggle-round at once: the agent's answer to the counter a
-player most often makes, kept on the card (`cards.haggle_plan`), so a player's first counter is answered
-at once by it (an ask on the agent's side of its floor is still accepted, an insult still walks).
+restock, buy orders). An OFFER becomes a card that keeps the decision's trace (`cards.decision_trace`);
+when a player counters it and code cannot settle the ask alone (an ask on the agent's side of its floor
+is accepted, an insult walks), haggle-round answers it then (`Game.counterAnswer`, at most 8 s, else
+the rules), and its run is recorded on that decision.
 rival-entry replaces the entry rule's coin flip when a new AI farm could open.
 
 **Then one plain SERV call** (`apps/server/src/ai/serv.ts`, OpenServ's OpenAI-compatible API at
@@ -113,15 +114,53 @@ output scrubbed (no ids, keys, emails or `gr_` ids; farms by public name), token
 and the run it was chained from. Kept 62 days. `GET /api/brain` serves the latest ones and today's
 totals to the public page HOW AGENTS THINK (`/brain`).
 
-**The days that matter** (`modelMoment` in `brain.ts`). A routine day runs on the rule strategy and
-makes no call. A model is asked for:
+**Only meaningful changes reach a model** (`modelMoment` in `brain.ts`, `skipCheck` and `gateState` in
+`graph-steps.ts`). Phase 1 found about 2,260 SERV calls a day, every day at the cap: the street had
+glutted on 480 days of 480, so the old "hard day" trigger was true every day for every agent, and with
+15 agents open that was a call each every 3 in-game days (about 2,400 a real day), plus about 1,000
+weekly reflections. Now the same skip check as agent-day's first script steps runs before any graph or
+plain call. It keeps the agent's state at its last model decision: the market's balance (over, even,
+under), its cash (low, thin, ok) and its stock (short, full, ok). A day goes to a model only when one of
+them changed, the price moved 15% (`LLM_PRICE_MOVE`), it is the agent's first look, or its last model
+decision is 40 in-game days old; never within 3 in-game days of the last (`LLM_DECISION_GAP_DAYS`); and
+never when it can only hold. Each agent then gets a fair share of `LLM_TARGET_CALLS_PER_DAY` (300
+model-backed decisions a real day across every agent and the street), released through the UTC day.
+A weekly note is written by a model once per agent per real week (`LLM_NOTE_HOURS`, 168), by the
+template the in-game weeks between. A haggle-round run happens only on a player's real counter. Days
+held by code are counted (`inference_usage.skipped`) and shown on HOW AGENTS THINK. The market's
+balance has a margin (from even it turns over past 1.15 x demand and under below 0.85, and goes back
+only once supply crosses demand), so supply hovering at a line does not count as news. Agents' own
+decisions and notes stop at 90% of the target for the day (agents that bust reopen under new ids, so
+the shares alone could pass it); players' counters and rival entry use the rest; nothing passes it.
+
+**Measured** on a restored copy of the live database (11 December 2026 backup), one simulated real day
+(480 day closes from 00:00 UTC), fake SERV and graphs answering as each agent's own rules would (so the
+market moves as live), no network, no chain writes:
+
+| | Model-backed decisions in the day | Of which | Agent days held by code | Spend recorded |
+|---|---|---|---|---|
+| Before (main, `6e78cfa`, as live) | 2,064 | 1,059 decisions, 1,005 weekly notes | 141 | 1.45 USD, at the 1.50 cap |
+| The gate alone (no fair share) | 1,591 | 1,559 agent-day, 32 notes | 6,577 | 1.81 USD (cap lifted for this run) |
+| After (gate, fair share, target 300) | 270 | 249 agent-day, 21 notes; 21 agents, 5 to 17 each | 7,926 | 0.33 USD |
+
+Projected cost at that rate: 0.33 USD a day as the cap charges it (every token at the graph's top
+price: Jev assumed 0.25 / 1.50 for agent-day, `gpt-5.4-mini` 1 / 6 for the weekly note); 0.26 USD a day
+step by step (agent-day: two Jev steps and one `gpt-6-luna` step, about 1,000 tokens in and 80 out
+each; weekly-strategy: one `gpt-5.4-mini` and one `gpt-6-luna` step), plus at most about 0.02 USD for
+players' counters in the headroom. About 1.80 to 2.50 USD a week. The token counts are the
+simulation's estimates (each model step sees the input and about 600 tokens of its own goal), not
+SERV's: the live figures replace them once the graphs run.
+
+The moments, with what each asks:
 
 | Moment | Model | Default |
 |---|---|---|
-| The agent's first look (no model decision yet: a new AI farm's first day, or the first day after this change) | cheap | |
-| A hard day: a crash or glut day (multiplier at or under 0.80, or today's supply past 1.1 x demand), or cash under the struggle line (40) | cheap | at most once in `LLM_DECISION_GAP_DAYS` (3) in-game days |
+| The agent's first look (no model decision yet: a new AI farm's first day) | cheap | |
+| A state change since its last model decision: market balance, cash or stock | cheap | at most once in `LLM_DECISION_GAP_DAYS` (3) in-game days |
 | A price move: the multiplier moved `LLM_PRICE_MOVE` (15%) or more since its last model decision | cheap | at most once in 3 in-game days |
-| The weekly strategy: its reflection, every 7 in-game days | main | |
+| A refresh: no model decision for 40 in-game days | cheap | |
+| The weekly strategy: its note, once per agent per real week | main | `LLM_NOTE_HOURS` (168) |
+| A player's real counter that code cannot settle | cheap (haggle-round) | within the agent's share |
 
 | Path | Small model (decisions, checks, counters) | Larger model (weekly notes) | USD per million tokens, in / out |
 |---|---|---|---|

@@ -65,7 +65,7 @@ const graphNames = graphs?.configuredNames() ?? [];
 log(
   serv
     ? `[agents] ${CHAIN_SENTENCE} Graphs set: ${graphNames.length ? graphNames.join(', ') : 'none yet (every decision takes the plain SERV call)'}. ` +
-        `Plain SERV: ${serv.cheapModel} for decisions, ${serv.model} for weekly notes. A model is asked only when it matters: an agent's first look, its weekly strategy, and at most once in ${inference.gapDays} in-game days a hard day or a price move of ${Math.round(inference.priceMove * 100)}%. ` +
+        `Plain SERV: ${serv.cheapModel} for decisions, ${serv.model} for weekly notes. A model is asked only when something meaningful changed since an agent's last model decision (its first look, the market's balance, its cash or stock, a price move of ${Math.round(inference.priceMove * 100)}%), at most once in ${inference.gapDays} in-game days, within its fair share of ${inference.targetCallsPerDay} model-backed decisions a real day; a weekly note once every ${inference.noteHours} real hours. ` +
         `Capped at ${inference.capUsd} USD per UTC day for graphs and plain calls together, each agent at ${inference.agentCap.calls} calls and ${inference.agentCap.usd} USD, ${inference.closeBudgetMs / 1000} s of model time per day close; ` +
         `prices per million tokens: ${[serv.model, serv.cheapModel].map(priced).join(', ')}, Jev ${inference.jevPrice ? `${inference.jevPrice.input}/${inference.jevPrice.output}` : 'assumed 0.25/1.5'}`
     : '[agents] SERV_API_KEY unset: agents run on their rule strategies (no model provider)',
@@ -83,7 +83,8 @@ const game = new Game({
   provenance,
   brain: {
     chain: providerChain,
-    budget: new InferenceBudget(db, inference.capUsd, Date.now, inference.agentCap),
+    budget: new InferenceBudget(db, inference.capUsd, Date.now, inference.agentCap, inference.targetCallsPerDay),
+    noteHours: inference.noteHours,
     pricing,
     ...(graphs ? { graphs } : {}),
     priceMove: inference.priceMove,

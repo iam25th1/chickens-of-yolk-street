@@ -95,7 +95,7 @@ export async function latestRuns(db: Db, limit = BRAIN_RUNS): Promise<BrainRun[]
 }
 
 /** Today's (UTC) totals: runs by path, steps run as code, model calls, spend against the cap. */
-export async function brainTotals(db: Db, now: number, capUsd: number): Promise<BrainTotals> {
+export async function brainTotals(db: Db, now: number, capUsd: number, target: number): Promise<BrainTotals> {
   const day = new Date(now).toISOString().slice(0, 10);
   const [r] = await db.query(
     `SELECT count(*) AS runs,
@@ -108,7 +108,7 @@ export async function brainTotals(db: Db, now: number, capUsd: number): Promise<
      FROM graph_runs WHERE utc_day = $1`,
     [day],
   );
-  const [u] = await db.query('SELECT spend_micro_usd FROM inference_usage WHERE utc_day = $1', [day]);
+  const [u] = await db.query('SELECT calls, failures, skipped, spend_micro_usd FROM inference_usage WHERE utc_day = $1', [day]);
   return {
     runs: num(r?.runs ?? 0),
     graphRuns: num(r?.graph_runs ?? 0),
@@ -117,16 +117,19 @@ export async function brainTotals(db: Db, now: number, capUsd: number): Promise<
     steps: num(r?.steps ?? 0),
     codeSteps: num(r?.code_steps ?? 0),
     modelCalls: num(r?.model_calls ?? 0),
+    held: num(u?.skipped ?? 0),
+    backed: num(u?.calls ?? 0) + num(u?.failures ?? 0),
+    target,
     spendUsd: num(u?.spend_micro_usd ?? 0) / 1e6,
     capUsd,
   };
 }
 
-export async function brainPage(db: Db, a: { now: number; capUsd: number; mode: BrainPage['mode']; configured: readonly GraphName[] }): Promise<BrainPage> {
+export async function brainPage(db: Db, a: { now: number; capUsd: number; target: number; mode: BrainPage['mode']; configured: readonly GraphName[] }): Promise<BrainPage> {
   return {
     mode: a.mode,
     graphs: Object.fromEntries(GRAPH_NAMES.map((n) => [n, a.configured.includes(n)])) as Record<GraphName, boolean>,
-    totals: await brainTotals(db, a.now, a.capUsd),
+    totals: await brainTotals(db, a.now, a.capUsd, a.target),
     runs: await latestRuns(db),
   };
 }

@@ -28,8 +28,8 @@ Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs 
 
 | Graph | Runs when | Nodes (script / decision / agent) | Agent models |
 |---|---|---|---|
-| **agent-day** | an agent's day matters: its first look, a hard day, a 15% price move (at most once in 3 in-game days) | 6 (3 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
-| **haggle-round** | chained from an agent-day OFFER: the agent's answer to a player's counter, prepared with the offer so the card answers at once | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
+| **agent-day** | something meaningful changed since the agent's last model decision: its first look, the market's balance, its cash or stock, a 15% price move (at most once in 3 in-game days; the same check runs in code first, so an ordinary day makes no call) | 6 (3 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
+| **haggle-round** | a player's real counter on an agent's card that code cannot settle alone (code accepts an ask on the agent's side of its floor and walks from an insult) | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
 | **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-5.4-mini` writes the note, `gpt-6-luna` checks it |
 | **rival-entry** | when a new AI farm could open (eggs short, or a rival bust, and room under the cap) | 3 (2 / 1 / 0) | none: two scripts and one Jev decision |
 
@@ -45,8 +45,9 @@ flowchart LR
     h1["margin<br/>script"]:::script --> h2{"respond<br/>Jev"}:::decision --> h3("counter<br/>gpt-6-luna"):::agent --> h4["clamp<br/>script"]:::script
     h2 -->|ACCEPT, WALK| h4
   end
-  a6 -->|OFFER: chained| h1
-  h4 --> card[["the card's counter"]]
+  a6 -->|OFFER becomes a card| card
+  card -->|a player counters| h1
+  h4 --> reply[["the agent's reply on the card"]]
   subgraph wk["weekly-strategy"]
     w1["week summary<br/>script"]:::script --> w2("strategy note<br/>gpt-5.4-mini"):::agent --> w3("quality check<br/>gpt-6-luna"):::agent --> w4["store note<br/>script"]:::script
   end
@@ -60,7 +61,9 @@ flowchart LR
   classDef agent fill:#5aa7d8,stroke:#2a160c,color:#2a160c
 ```
 
-**How they chain.** When agent-day answers OFFER, the game sends that offer straight on through haggle-round (the agent's answer to the counter a player most often makes) and keeps it on the card, so a player's first counter is answered at once; both runs are recorded together. Each week's weekly-strategy note is read by the agent's next agent-day runs.
+**How they chain.** An agent-day OFFER becomes a card on a player's farm that keeps the run's trace; when the player counters, haggle-round answers it and its run is recorded on that same decision. Each agent's weekly-strategy note is read by its next agent-day runs.
+
+**Only what matters reaches a model.** The same skip check as agent-day's first script steps runs in the game before any graph or plain call: an agent whose market balance, cash and stock are as they were at its last model decision, with the price within 15%, holds on its rules with no call. Each agent gets a fair share of `LLM_TARGET_CALLS_PER_DAY` (300 model-backed decisions a real day across all agents), released through the day; a weekly note is written by a model once per agent per real week (`LLM_NOTE_HOURS`, 168), the template the other weeks. Before this, a glut that went on every day counted as news every day: measured over one simulated real day on a copy of the live data, 2,064 model calls before, 270 after (249 agent-day, 21 weekly notes), about 0.26 to 0.33 USD a day with Jev's price assumed ([docs/agents.md](docs/agents.md)).
 
 **Fallbacks.** A graph whose id is unset, which fails (any non-2xx, a timeout, a pause for a tool) or whose answer fails its checks goes to one plain SERV call (the old single prompt, strict JSON schema), and that to the rule strategy. Every answer is checked again in code before it touches the game (`apps/server/src/agents/graph-steps.ts` mirrors the script steps). The same `LLM_DAILY_CAP_USD` (1.50) covers graph runs and plain calls; once a reserve does not fit, nothing is called until 00:00 UTC.
 
@@ -578,6 +581,8 @@ All optional for local play. Copy `.env.example` to `.env` at the repo root. Pro
 | `GRAPH_JEV_PRICE` | server | assumed 0.25,1.50 USD per million tokens for Jev (the console shows the real one on a decision step) |
 | `LLM_DAILY_CAP_USD` | server | 1.50, graph runs and plain calls together |
 | `LLM_AGENT_DAILY_CAP_USD`, `LLM_AGENT_DAILY_CALLS` | server | a quarter of the shared cap; 240 calls, failed ones included |
+| `LLM_TARGET_CALLS_PER_DAY` | server | 300 model-backed decisions a real day across all agents, a fair share each, released through the day |
+| `LLM_NOTE_HOURS` | server | 168: a model writes an agent's weekly note once a real week |
 | `LLM_PRICE_MOVE`, `LLM_DECISION_GAP_DAYS`, `LLM_CLOSE_BUDGET_SECONDS` | server | 0.15 (a 15% move asks a model); 3 in-game days between model decisions; 60 s of model calls per day close |
 | `ASSETS_DIR` | `npm run pack-assets` | required to re-pack |
 

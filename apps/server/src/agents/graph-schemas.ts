@@ -48,7 +48,11 @@ export const agentDayIn = z.strictObject({
     })
     .nullable(),
   targets: z.array(z.strictObject({ farm: z.string(), owner: z.enum(['player', 'agent']), hens: int, eggsPerDay: int, feedDays: num, listed: int, contract: z.boolean() })).max(4),
-  last: z.strictObject({ multiplier: num.nullable(), daysAgo: int.nullable() }),
+  last: z.strictObject({
+    multiplier: num.nullable(),
+    daysAgo: int.nullable(),
+    state: z.strictObject({ market: z.enum(['over', 'even', 'under']), cash: z.enum(['low', 'thin', 'ok']), stock: z.enum(['short', 'full', 'ok']) }).nullable(),
+  }),
   rules: z.strictObject({
     decisionFee: num,
     coinReserve: num,

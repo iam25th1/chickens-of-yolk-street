@@ -75,7 +75,7 @@ export type GraphCall = { ok: true; run: GraphRunResult; usd: number } | { ok: f
  * worst case, with time left in the close's budget. Records the call (answered or failed) by
  * the 'graph' cost row and moves the graph's breaker.
  */
-export async function callGraph(name: GraphName, input: unknown, opts: BrainOptions, agent: { id: string; name: string }): Promise<GraphCall> {
+export async function callGraph(name: GraphName, input: unknown, opts: BrainOptions, agent: { id: string; name: string }, maxMs: number = GRAPH_TIMEOUT_MS): Promise<GraphCall> {
   const graphs = opts.graphs as GraphClient;
   const { chain, budget, log } = opts;
   if (!graphs.ready(name)) return { ok: false, why: 'graph paused' };
@@ -94,7 +94,7 @@ export async function callGraph(name: GraphName, input: unknown, opts: BrainOpti
     return { ok: false, why: 'daily cap reached' };
   }
   if (!(await budget.canAgentSpend(agent.id, reserve))) return { ok: false, why: "agent's own cap reached" };
-  const timeoutMs = Math.min(GRAPH_TIMEOUT_MS, chain.timeLeft());
+  const timeoutMs = Math.min(maxMs, chain.timeLeft());
   try {
     const run = await graphs.run(name, input, { timeoutMs });
     const price = graphPrice(name, opts.pricing);

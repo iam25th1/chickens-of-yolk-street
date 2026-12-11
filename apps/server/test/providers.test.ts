@@ -23,6 +23,7 @@ import {
   type BrainOptions,
 } from '../src/agents/brain';
 import { emptyDecision, type AgentContext, type WeekNumbers } from '../src/agents/decision';
+import { agentDayInput, gateState, readSnapshot } from '../src/agents/graph-steps';
 import { ruleDecision } from '../src/agents/rules';
 import { openDb, type Db } from '../src/db/db';
 import { migrate } from '../src/db/migrations';
@@ -215,23 +216,69 @@ describe('cost control', () => {
     await s.db.close();
   });
 
-  it('only the days that matter go to a model; routine days use the rules with no call', async () => {
+  it('only meaningful changes go to a model: the gate (agent-day\'s snapshot and skip check) runs before the plain call too', async () => {
     const when = { priceMove: 0.15, gapDays: 3 };
     const c = bakery();
+    const stateOf = (x: AgentContext) => {
+      const input = agentDayInput(x, {});
+      return gateState(input, readSnapshot(input));
+    };
     expect(modelMoment(c, {}, when)).toBe('first look');
-    expect(modelMoment(c, { lastModelMultiplier: c.market.multiplier, lastModelDay: c.day - 5 }, when)).toBeNull();
-    expect(modelMoment(c, { lastModelMultiplier: c.market.multiplier / 1.2, lastModelDay: c.day - 5 }, when)).toBe('price move');
-    expect(modelMoment(c, { lastModelMultiplier: c.market.multiplier / 1.2, lastModelDay: c.day - 1 }, when)).toBeNull();
+    const same = { lastModelMultiplier: c.market.multiplier, lastModelDay: c.day - 5, lastModelState: stateOf(c) };
+    expect(modelMoment(c, same, when)).toBeNull();
+    expect(modelMoment(c, { ...same, lastModelMultiplier: c.market.multiplier / 1.2 }, when)).toMatch(/^price /);
+    expect(modelMoment(c, { ...same, lastModelMultiplier: c.market.multiplier / 1.2, lastModelDay: c.day - 1 }, when)).toBeNull();
+    // a glut that goes on day after day is not news: the same state, no call (the live street glutted 480 days of 480)
     const glut = sampleContext('bakery', 'glut');
-    expect(modelMoment(glut, { lastModelMultiplier: glut.market.multiplier, lastModelDay: glut.day - 3 }, when)).toBe('hard day');
+    expect(modelMoment(glut, { lastModelMultiplier: glut.market.multiplier, lastModelDay: glut.day - 3, lastModelState: stateOf(glut) }, when)).toBeNull();
+    // the market turning is
+    expect(modelMoment(glut, { lastModelMultiplier: glut.market.multiplier, lastModelDay: glut.day - 3, lastModelState: { ...stateOf(glut), market: 'even' } }, when)).toBe('market even to over');
+    // and a decision 40 in-game days old is refreshed
+    expect(modelMoment(glut, { lastModelMultiplier: glut.market.multiplier, lastModelDay: glut.day - 40, lastModelState: stateOf(glut) }, when)).toMatch(/^no model decision for 40 days/);
     const s = await setup({ serv: asRules });
-    const routine = await decide(c, s.opts, { lastModelMultiplier: c.market.multiplier, lastModelDay: c.day - 4 });
+    const routine = await decide(c, s.opts, same);
     expect(routine).toMatchObject({ brain: 'rules', fallback: false });
     expect(s.serv).toHaveLength(0);
+    expect((await s.opts.budget.usage()).skipped).toBe(1);
     // a struggling agent still sits out every other day, before any of this
     const poor = { ...c, day: 13, agent: { ...c.agent, cash: 10, struggling: true } };
     expect(await decide(poor, s.opts)).toMatchObject({ brain: 'skipped', decision: { note: 'too broke to pay for a decision today' } });
     await s.db.close();
+  });
+
+  it("each agent's fair share of LLM_TARGET_CALLS_PER_DAY, released through the day: past it, no call", async () => {
+    const db = await openDb('memory://');
+    await migrate(db);
+    const clock = { t: Date.UTC(2026, 11, 11, 0, 30) };
+    const serv: Body[] = [];
+    const opts: BrainOptions = {
+      chain: new ProviderChain([new ServClient({ apiKey: 'serv-test-key', minGapMs: 0, fetchImpl: fakeFetch(asRules, serv) })], { sleep: async () => undefined }),
+      // a target of 106 shared by 4: 90% of it, 23 (rounded down) an agent, released about one an hour (one in hand)
+      budget: new InferenceBudget(db, 1.5, () => clock.t, {}, 106),
+      pricing: new Map(),
+      log: () => undefined,
+    };
+    opts.budget.setAgents(4);
+    expect(opts.budget.allowance()).toEqual({ perAgent: 23, released: 1 });
+    await decide(bakery(), opts);
+    expect(await decide(bakery(), opts)).toMatchObject({ brain: 'rules', fallback: false });
+    expect(serv).toHaveLength(1);
+    clock.t = Date.UTC(2026, 11, 11, 12, 0);
+    expect(opts.budget.allowance()).toEqual({ perAgent: 23, released: 12 });
+    for (let i = 0; i < 20; i++) await decide(bakery(), opts);
+    expect(serv).toHaveLength(12);
+    // the agents' own decisions stop at 90% of the target (bust agents reopen under new ids); counters and entries use the rest
+    const counted = await spendLine(opts.budget);
+    await db.query('DELETE FROM inference_usage');
+    await db.query('DELETE FROM agent_inference_usage');
+    const small = new InferenceBudget(db, 1.5, () => clock.t, {}, 10);
+    for (let i = 0; i < 9; i++) await small.recordCall({ provider: 'graph', agentId: `a${i}`, ok: true, prompt: 1, completion: 1, spendUsd: 0 });
+    expect(await small.withinShare('fresh-agent')).toBe(false);
+    expect(await small.withinShare('fresh-agent', 'headroom')).toBe(true);
+    await small.recordCall({ provider: 'graph', agentId: 'a9', ok: true, prompt: 1, completion: 1, spendUsd: 0 });
+    expect(await small.withinShare('fresh-agent', 'headroom')).toBe(false);
+    expect(counted).toMatch(/model-backed decisions 12 of the 106 target \(53 by now; 12 of 23 an agent released\), 10 held by code/);
+    await db.close();
   });
 
   it("a day close's time budget: once it is spent, the agents still waiting use their rules, said once", async () => {
@@ -266,7 +313,7 @@ describe('cost control', () => {
   it('the daily spend line: calls and USD by provider against the cap', async () => {
     const s = await setup({ serv: asRules });
     await decide(bakery(), s.opts);
-    expect(await spendLine(s.opts.budget)).toBe('[ai] today: graphs 0 runs 0.0000 USD, plain SERV 1 calls 0.0005 USD; cap 1.50 USD');
+    expect(await spendLine(s.opts.budget)).toMatch(/^\[ai\] today: graphs 0 runs 0\.0000 USD, plain SERV 1 calls 0\.0005 USD; model-backed decisions 1 of the 300 target \(150 by now; \d+ of 270 an agent released\), 0 held by code; cap 1\.50 USD$/);
     await s.db.close();
   });
 });
@@ -288,18 +335,19 @@ describe('the mode the game reports', () => {
     expect((await t.game.getMarketState()).aiMode).toBe('rules');
     t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;
     await t.game.endDay();
-    // every agent's first look went to SERV (an AI farm that entered at the close has not decided yet)
+    // a first look goes to SERV where there is something to decide (with no player farm in view, a
+    // buyer can only hold: the gate holds it on its rules with no call)
     const market = await t.game.getMarketState();
     expect(market.aiMode).toBe('serv');
     const answered = new Set((await t.db.query(`SELECT name FROM agents WHERE model_provider = 'serv'`)).map((r) => String(r.name)));
-    expect(answered.size).toBeGreaterThanOrEqual(7);
+    expect(answered.size).toBeGreaterThanOrEqual(2);
     for (const a of market.agents) expect(a.brain).toBe(answered.has(a.name) ? 'serv' : 'rules');
     const status = await t.game.aiStatus();
     expect(status).toMatchObject({ mode: 'serv', providers: { serv: { state: 'answering' }, graphs: { 'agent-day': { state: 'off' } } }, capUsd: 1 });
     expect(status.calls).toBe(servBodies.length);
     expect(status.todayUsd).toBeGreaterThan(0);
     expect(JSON.stringify(status)).not.toMatch(/key/i);
-    expect(t.logs.some((l) => /^\[ai\] today: graphs 0 runs 0\.0000 USD, plain SERV \d+ calls 0\.\d{4} USD; cap 1\.00 USD; mode serv$/.test(l))).toBe(true);
+    expect(t.logs.some((l) => /^\[ai\] today: graphs 0 runs 0\.0000 USD, plain SERV \d+ calls 0\.\d{4} USD; model-backed decisions \d+ of the 300 target .*; cap 1\.00 USD; mode serv$/.test(l))).toBe(true);
     // a routine next day: no new calls for agents that just decided
     const before = servBodies.length;
     t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;

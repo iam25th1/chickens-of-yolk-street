@@ -293,11 +293,54 @@
               "type": "null"
             }
           ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "market": {
+                  "type": "string",
+                  "enum": [
+                    "over",
+                    "even",
+                    "under"
+                  ]
+                },
+                "cash": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "thin",
+                    "ok"
+                  ]
+                },
+                "stock": {
+                  "type": "string",
+                  "enum": [
+                    "short",
+                    "full",
+                    "ok"
+                  ]
+                }
+              },
+              "required": [
+                "market",
+                "cash",
+                "stock"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "multiplier",
-        "daysAgo"
+        "daysAgo",
+        "state"
       ],
       "additionalProperties": false
     },

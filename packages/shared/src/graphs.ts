@@ -80,7 +80,7 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         label: 'SKIP CHECK',
         model: null,
         effort: null,
-        does: 'When nothing meaningful changed or nothing can be done, answers HOLD with no model call.',
+        does: "Compares today's market balance, cash, stock and price with the agent's last model decision; when nothing meaningful changed or nothing can be done, answers HOLD with no model call. The game runs this same check before any call.",
         why: 'A fixed rule, not a judgement: no model needed.',
         col: 1,
         row: 1,
@@ -363,6 +363,11 @@ export interface BrainTotals {
   steps: number;
   codeSteps: number;
   modelCalls: number;
+  /** Agent days held on the rules by code (nothing meaningful changed, or the fair share spent): no model call. */
+  held: number;
+  /** Model-backed decisions today against the day's target. */
+  backed: number;
+  target: number;
   spendUsd: number;
   capUsd: number;
 }

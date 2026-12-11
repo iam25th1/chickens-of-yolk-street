@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { ECONOMY, GRAPHS, GRAPH_NAMES, LEAGUE_DEFAULTS, type GraphName, type LeagueConfig } from '@coys/shared';
-import { AGENT_DAILY_CALLS, DECISION_GAP_DAYS, PRICE_MOVE } from './agents/brain';
+import { AGENT_DAILY_CALLS, DECISION_GAP_DAYS, NOTE_HOURS, PRICE_MOVE, TARGET_CALLS_PER_DAY } from './agents/brain';
 import { CLOSE_BUDGET_MS } from './ai/chain';
 import { SERV_REASONING_EFFORTS, type ServReasoningEffort } from './ai/serv';
 import { DEFAULT_GUEST_LIMITS, type GuestLimits } from './game/guests';
@@ -160,6 +160,10 @@ export interface InferenceConfig {
   priceMove: number;
   /** LLM_DECISION_GAP_DAYS (default 3): an agent asks a model at most once in this many in-game days, its first look and weekly reflection aside. */
   gapDays: number;
+  /** LLM_TARGET_CALLS_PER_DAY (default 300): model-backed decisions a real day across every agent, shared fairly and spread over the day. */
+  targetCallsPerDay: number;
+  /** LLM_NOTE_HOURS (default 168, a real week): real hours between two model-written weekly notes of one agent. */
+  noteHours: number;
   /** LLM_CLOSE_BUDGET_SECONDS (default 60): all model calls of one day close together, in ms. */
   closeBudgetMs: number;
   /** SERV_REASONING_EFFORT (default none). */
@@ -199,6 +203,9 @@ export function readInferenceConfig(env: NodeJS.ProcessEnv): InferenceConfig {
   const gapDays = nonNegative('LLM_DECISION_GAP_DAYS', env.LLM_DECISION_GAP_DAYS, DECISION_GAP_DAYS);
   if (!Number.isInteger(gapDays)) throw new Error('LLM_DECISION_GAP_DAYS must be a whole number');
   const closeSeconds = nonNegative('LLM_CLOSE_BUDGET_SECONDS', env.LLM_CLOSE_BUDGET_SECONDS, CLOSE_BUDGET_MS / 1000);
+  const targetCallsPerDay = nonNegative('LLM_TARGET_CALLS_PER_DAY', env.LLM_TARGET_CALLS_PER_DAY, TARGET_CALLS_PER_DAY);
+  if (!Number.isInteger(targetCallsPerDay)) throw new Error('LLM_TARGET_CALLS_PER_DAY must be a whole number');
+  const noteHours = nonNegative('LLM_NOTE_HOURS', env.LLM_NOTE_HOURS, NOTE_HOURS);
   const effort = env.SERV_REASONING_EFFORT || 'none';
   if (!(SERV_REASONING_EFFORTS as readonly string[]).includes(effort)) throw new Error(`SERV_REASONING_EFFORT must be one of ${SERV_REASONING_EFFORTS.join(', ')}`);
   return {
@@ -210,6 +217,8 @@ export function readInferenceConfig(env: NodeJS.ProcessEnv): InferenceConfig {
     priceMove,
     gapDays,
     closeBudgetMs: Math.round(closeSeconds * 1000),
+    targetCallsPerDay,
+    noteHours,
     servReasoningEffort: effort as ServReasoningEffort,
     graphIds: Object.fromEntries(GRAPH_NAMES.flatMap((n) => (env[GRAPH_ENV[n]]?.trim() ? [[n, env[GRAPH_ENV[n]]?.trim()]] : []))) as Partial<Record<GraphName, string>>,
     jevPrice: price('GRAPH_JEV_PRICE', env.GRAPH_JEV_PRICE),
@@ -252,6 +261,8 @@ export const ENV_NAMES = [
   'LLM_PRICE_MOVE',
   'LLM_DECISION_GAP_DAYS',
   'LLM_CLOSE_BUDGET_SECONDS',
+  'LLM_TARGET_CALLS_PER_DAY',
+  'LLM_NOTE_HOURS',
   'GRAPH_AGENT_DAY_ID',
   'GRAPH_HAGGLE_ID',
   'GRAPH_WEEKLY_ID',

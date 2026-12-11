@@ -793,8 +793,13 @@ CREATE TABLE graph_runs (
 CREATE INDEX graph_runs_at ON graph_runs (at DESC);
 CREATE INDEX graph_runs_day ON graph_runs (utc_day, graph);
 CREATE INDEX graph_runs_chain ON graph_runs (chain_id) WHERE chain_id IS NOT NULL;
--- the haggle an agent prepared with its offer (a haggle-round run chained from agent-day), as JSON
-ALTER TABLE cards ADD COLUMN haggle_plan text;
+-- the trace of the decision that made a card's offer: a haggle-round run on a player's counter is chained to it
+ALTER TABLE cards ADD COLUMN decision_trace text;
+-- the gate's state (market, cash, stock) at an agent's last model decision, and when a model last
+-- wrote its weekly note (real ms): a model is asked only when something meaningful changed, and
+-- writes an agent's note once a real week
+ALTER TABLE agents ADD COLUMN model_state text;
+ALTER TABLE agents ADD COLUMN note_at bigint;
 `,
   },
 ];
