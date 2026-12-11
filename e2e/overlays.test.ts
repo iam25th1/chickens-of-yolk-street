@@ -122,6 +122,16 @@ describe('overlays never cover each other', () => {
           );
           // the bubble's drop-in and the card's open (and a dock, when the card makes room) settle
           await page.waitForTimeout(900);
+          // a card that changes the screen fades through the curtain while its data loads (slow on a
+          // shared runner): the overlays are checked once it has opened again
+          await page.waitForFunction(
+            () => {
+              const c = document.querySelector<HTMLElement>('.curtain');
+              return !c || (getComputedStyle(c).pointerEvents === 'none' && Number(getComputedStyle(c).opacity) < 0.01);
+            },
+            undefined,
+            { timeout: 15_000 },
+          );
         };
         // every step with no card and with a hen's card open
         for (let s = 0; s < count; s++) {
