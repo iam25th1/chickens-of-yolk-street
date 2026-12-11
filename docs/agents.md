@@ -87,6 +87,18 @@ is accepted, an insult walks), haggle-round answers it then (`Game.counterAnswer
 the rules), and its run is recorded on that decision.
 rival-entry replaces the entry rule's coin flip when a new AI farm could open.
 
+**As the console built them** (2026-12-11). The console added a script step to agent-day, `route_move`
+(a HOLD goes straight to the check, the other moves on to the fill), so it has seven steps. Each graph
+checks its run input against an input schema the console wrote from the prompt and answers 400 when it
+does not match: the game sends exactly those shapes (every stock key, null where it does not apply; a
+target's `contract` as a string or null; weekly `trend.supplyOverDemand` as one number), and a test
+holds every input it builds to the console's four schemas (`apps/server/test/console-schemas.test.ts`).
+SERV runs a graph only when the balance covers the graph's estimated maximum cost (measured: agent-day
+10.25 USD, haggle-round 10.24, weekly-strategy 22.18; rival-entry ran on 9.83), not its real cost; below
+that it answers 402 and the game falls back to the plain SERV call. When neither the graph nor plain
+SERV can run (paused, the cap reached, the close's model time spent), a day that passes the gate is
+held on the rules with no call and no trace.
+
 **Then one plain SERV call** (`apps/server/src/ai/serv.ts`, OpenServ's OpenAI-compatible API at
 `https://inference-api.openserv.ai/v1`: a system message always present, `max_completion_tokens`,
 `reasoning_effort: none`, the strict decision schema), **then the rules.** A graph that is unset,

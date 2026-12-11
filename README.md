@@ -69,7 +69,9 @@ flowchart LR
 
 **Every decision leaves a trace** (`graph_runs`): its path (graph, plain or rules), each step with its node type, model, output and cost, the input and output (no ids, keys or emails; farms by public name), tokens and the chained run. The public page **[HOW AGENTS THINK](https://yolkstreet.25th.dev/brain)** draws the four graphs and lights the path each recent decision took.
 
-**Live figures.** The graphs are being built in the console; until their ids are set, every decision takes the plain SERV call. This paragraph is filled from the media kit's `summary.json` once they run live.
+<!-- live-figures:start (written by scripts/graph-media/figures.ts from the media kit) -->
+**Live figures** (from the media kit's `summary.json`, 2026-12-11 23:44 UTC, 1 UTC day of traces). 700 decisions recorded: agent-day 624 (graph 0, plain 188, rules 436); haggle-round 0 (graph 0, plain 0, rules 0); weekly-strategy 76 (graph 0, plain 16, rules 60); rival-entry 0 (graph 0, plain 0, rules 0). None has gone through a graph yet: SERV checks before each run that the balance covers the graph's estimated maximum cost (about 10.25 USD for agent-day and haggle-round, 22.18 USD for weekly-strategy), and answers 402 below it, so until the balance is above that the plain SERV call decides. On 2026-12-11: 0.11 USD of the 1.50 USD cap, 204 model calls against the target of 300, 1,730 decisions held by code with no call. The graphs, prompts and schemas are in [docs/graphs/](docs/graphs/).
+<!-- live-figures:end -->
 
 <details>
 <summary><b>The four graphs in full</b>: each graph's diagram and node table, and how to rebuild them in the OpenServ console</summary>

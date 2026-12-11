@@ -1,8 +1,8 @@
 // The local recording server for the demo video: the built game (apps/server/dist) on its own port,
 // on a LOCAL COPY of the database (its name must contain "demo"), with no chain keys (settlements are
-// a no-op) and no model keys (agents on their rule strategies, no credits spent), DEMO_MODE=1 on
-// loopback (the demo session) and never production. Only this run's own child process is started
-// and stopped here.
+// a no-op) and no model keys unless a caller passes them (agents on their rule strategies, no credits
+// spent), DEMO_MODE=1 on loopback (the demo session) and never production. Only this run's own child
+// process is started and stopped here.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,7 @@ async function freePort(): Promise<number> {
 }
 
 /** Starts the local server; daySeconds shortens the in-game day (the warm-up), else the real 180 s. */
-export async function startLocal(opts: { daySeconds?: number; log?: (line: string) => void } = {}): Promise<LocalServer> {
+export async function startLocal(opts: { daySeconds?: number; log?: (line: string) => void; env?: Record<string, string> } = {}): Promise<LocalServer> {
   const port = await freePort();
   // a clean environment: nothing from this shell (no chain or model keys) reaches the server
   const env: Record<string, string> = {
@@ -49,6 +49,8 @@ export async function startLocal(opts: { daySeconds?: number; log?: (line: strin
     SETTLE_EVERY_DAYS: '10',
   };
   if (opts.daySeconds) env.DEMO_DAY_SECONDS = String(opts.daySeconds);
+  // only what a caller passes on purpose (the graph media clips may pass the model keys; never chain keys)
+  for (const [k, v] of Object.entries(opts.env ?? {})) if (!/^NEAR_|PRIVATE|CHAIN/.test(k)) env[k] = v;
   const child: ChildProcess = spawn(process.execPath, ['apps/server/dist/main.js'], { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const lines: string[] = [];
   const onData = (d: Buffer) => {
