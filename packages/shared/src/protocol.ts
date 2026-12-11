@@ -291,10 +291,11 @@ export interface TradeView {
 }
 
 /**
- * Who makes the agents' choices now: the rules (each agent's own rule-based strategy), or a model
- * provider that answered within the last few in-game days (NEAR AI Cloud, or SERV Reasoning).
+ * Who makes the agents' choices now: their Graph Sharding graphs on SERV Reasoning ('graph'), the
+ * plain SERV Reasoning call ('serv'), whichever answered within the last few in-game days, or the
+ * rules (each agent's own rule-based strategy).
  */
-export type AiMode = 'nearai' | 'serv' | 'rules';
+export type AiMode = 'graph' | 'serv' | 'rules';
 
 export interface AgentView {
   id: string;
@@ -471,7 +472,7 @@ export interface MarketState {
   minting: 'live' | 'paused' | 'off';
   /** The Feathers: 777 ever; minted, left to mint, and tickets won and not yet minted. */
   feathers: { max: number; minted: number; left: number; tickets: number };
-  /** Who makes the agents' choices now: the rules, or the model provider answering lately. */
+  /** Who makes the agents' choices now: the graphs, the plain SERV call, or the rules. */
   aiMode: AiMode;
 }
 

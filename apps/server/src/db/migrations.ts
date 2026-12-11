@@ -258,7 +258,7 @@ CREATE TABLE trades (
 );
 CREATE INDEX trades_day ON trades (day);
 
--- NEAR AI Cloud spend per UTC day, against the hard cap
+-- Model spend per UTC day, against the hard cap
 CREATE TABLE inference_usage (
   utc_day text PRIMARY KEY,
   calls integer NOT NULL DEFAULT 0,
@@ -495,7 +495,7 @@ ALTER TABLE agents DROP CONSTRAINT IF EXISTS agents_kind_generation_key;
 CREATE UNIQUE INDEX agents_base_generation ON agents (kind, generation) WHERE entrant_key IS NULL;
 CREATE UNIQUE INDEX agents_entrant_generation ON agents (entrant_key, generation) WHERE entrant_key IS NOT NULL;
 
--- NEAR AI Cloud calls and spend per agent per UTC day, against the per-agent cap
+-- Model calls and spend per agent per UTC day, against the per-agent cap
 CREATE TABLE agent_inference_usage (
   agent_id text NOT NULL,
   utc_day text NOT NULL,
@@ -619,7 +619,7 @@ CREATE INDEX orders_farm ON orders (farm_id);
     id: 15,
     name: 'inference providers',
     sql: `
--- Model calls per provider (nearai, serv) per UTC day: answered and failed calls, the tokens the
+-- Model calls per source (graph runs, plain serv calls) per UTC day: answered and failed calls, the tokens the
 -- provider counted and the estimated spend. The shared cap still reads inference_usage, which every
 -- provider's calls add to.
 CREATE TABLE provider_usage (
@@ -756,6 +756,45 @@ CREATE TABLE league_rewards (
 );
 -- player-to-player trades by time, for the league's exclusion of them
 CREATE INDEX trades_player_at ON trades (at) WHERE via = 'player';
+`,
+  },
+  {
+    id: 20,
+    name: 'graph_runs',
+    sql: `
+-- Graph Sharding (agents/graph-brain.ts, docs/graphs/): one row per decision that went through the
+-- graph router, whichever path it took (graph: its SERV graph answered; plain: the plain SERV call;
+-- rules: the rule strategy), with each step in order (node, type, model, ms, output, cost), the
+-- structured input and final output (scrubbed: no ids, keys, emails or tokens; farms by public name),
+-- tokens, cost, and the run it was chained from (an agent-day's haggle-round). The graph is named,
+-- never its gr_ id. Rows older than 62 days are dropped (at least 60 are kept).
+CREATE TABLE graph_runs (
+  id text PRIMARY KEY,
+  at bigint NOT NULL,
+  utc_day text NOT NULL,
+  game_day integer NOT NULL,
+  graph text NOT NULL,
+  path text NOT NULL CHECK (path IN ('graph', 'plain', 'rules')),
+  why text NOT NULL DEFAULT '',
+  agent_id text,
+  agent_name text NOT NULL,
+  agent_kind text,
+  steps jsonb NOT NULL,
+  input jsonb,
+  output jsonb,
+  summary text NOT NULL DEFAULT '',
+  prompt_tokens integer NOT NULL DEFAULT 0,
+  completion_tokens integer NOT NULL DEFAULT 0,
+  cost_micro_usd bigint NOT NULL DEFAULT 0,
+  ms integer NOT NULL DEFAULT 0,
+  request_id text,
+  chain_id text
+);
+CREATE INDEX graph_runs_at ON graph_runs (at DESC);
+CREATE INDEX graph_runs_day ON graph_runs (utc_day, graph);
+CREATE INDEX graph_runs_chain ON graph_runs (chain_id) WHERE chain_id IS NOT NULL;
+-- the haggle an agent prepared with its offer (a haggle-round run chained from agent-day), as JSON
+ALTER TABLE cards ADD COLUMN haggle_plan text;
 `,
   },
 ];

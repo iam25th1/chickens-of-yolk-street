@@ -1,5 +1,6 @@
-// What an agent sees and what it may decide. The same Decision shape comes from the rule policy or
-// from NEAR AI Cloud (as structured JSON output validated here); the game then bounds every number
+// What an agent sees and what it may decide. The same Decision shape comes from the rule policy, from
+// a graph's move laid over it (agents/graph-steps.ts), or from SERV Reasoning's plain call (as
+// structured JSON output validated here); the game then bounds every number
 // and applies it through the same validated actions players use.
 import { z } from 'zod';
 import {

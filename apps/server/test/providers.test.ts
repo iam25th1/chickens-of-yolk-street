@@ -1,11 +1,10 @@
-// The provider chain with fakes only (no network): NEAR AI Cloud failing and SERV Reasoning answering,
-// both failing (the rules), the breakers (402, 429, 5xx), the shared cap's hard stop, the per-agent cap
+// The plain SERV call with fakes only (no network): SERV answering, SERV failing (the rules), the
+// breaker (402, 429, 5xx), the shared cap's hard stop, the per-agent cap
 // counting failed calls, the cache, the days that matter, the close's time budget, pacing, the cost
 // log lines, and the mode the market and /healthz report.
 import { describe, expect, it } from 'vitest';
 import { ECONOMY } from '@coys/shared';
 import { PAUSE_MS, ProviderChain } from '../src/ai/chain';
-import { NearAiClient } from '../src/ai/nearai';
 import { SERV_PRICES, ServClient } from '../src/ai/serv';
 import {
   DECISION_MAX_TOKENS,
@@ -53,23 +52,18 @@ interface Setup {
   db: Db;
   opts: BrainOptions;
   logs: string[];
-  near: Body[];
   serv: Body[];
   clock: { t: number };
   waits: number[];
 }
 
-async function setup(o: { near?: (b: Body) => number | string; serv?: (b: Body) => number | string; capUsd?: number; agentCap?: { calls?: number; usd?: number }; closeBudgetMs?: number; cache?: boolean } = {}): Promise<Setup> {
+async function setup(o: { serv?: (b: Body) => number | string; capUsd?: number; agentCap?: { calls?: number; usd?: number }; closeBudgetMs?: number; cache?: boolean } = {}): Promise<Setup> {
   const db = await openDb('memory://');
   await migrate(db);
-  const near: Body[] = [];
   const serv: Body[] = [];
   const clock = { t: 1_000_000 };
   const waits: number[] = [];
-  const providers = [
-    ...(o.near ? [new NearAiClient({ apiKey: 'near-test-key', fetchImpl: fakeFetch(o.near, near) })] : []),
-    ...(o.serv ? [new ServClient({ apiKey: 'serv-test-key', fetchImpl: fakeFetch(o.serv, serv) })] : []),
-  ];
+  const providers = o.serv ? [new ServClient({ apiKey: 'serv-test-key', fetchImpl: fakeFetch(o.serv, serv) })] : [];
   const chain = new ProviderChain(providers, {
     clock: () => clock.t,
     sleep: async (ms) => {
@@ -86,16 +80,15 @@ async function setup(o: { near?: (b: Body) => number | string; serv?: (b: Body) 
     log: (l) => logs.push(l),
     ...(o.cache ? { cache: new DecisionCache() } : {}),
   };
-  return { db, opts, logs, near, serv, clock, waits };
+  return { db, opts, logs, serv, clock, waits };
 }
 
-describe('the provider chain', () => {
-  it('NEAR AI Cloud answering 402 falls through to SERV Reasoning, which decides; SERV gets its own request shape', async () => {
-    const s = await setup({ near: () => 402, serv: asRules });
+describe('the plain SERV call', () => {
+  it('SERV Reasoning decides with no graph set; its request shape', async () => {
+    const s = await setup({ serv: asRules });
     const r = await decide(bakery(), s.opts);
     expect(r).toMatchObject({ brain: 'serv', model: 'gpt-6-luna', fallback: false, tokens: { provider: 'serv', tier: 'cheap', prompt: 3000, completion: 140 } });
     expect(r.decision.buyOrders.length).toBeGreaterThan(0);
-    expect(s.near).toHaveLength(1);
     const body = s.serv[0];
     expect(body).toMatchObject({ model: 'gpt-6-luna', max_completion_tokens: 400, reasoning_effort: 'none', response_format: { type: 'json_schema', json_schema: { name: 'decision', strict: true } } });
     expect(body?.max_tokens).toBeUndefined();
@@ -105,40 +98,37 @@ describe('the provider chain', () => {
     expect(schema).not.toContain('oneOf');
     expect(schema).not.toContain('$schema');
     expect(schema).toContain('anyOf');
-    // the calls are recorded by provider: the failure counts, at no cost
+    // the call is recorded by its source
     const u = await s.opts.budget.providerUsage();
-    expect(u.nearai).toMatchObject({ calls: 0, failures: 1, spendUsd: 0 });
+    expect(u.graph).toMatchObject({ calls: 0, failures: 0, spendUsd: 0 });
     expect(u.serv).toMatchObject({ calls: 1, failures: 0, promptTokens: 3000, completionTokens: 140 });
     expect(u.serv.spendUsd).toBeCloseTo((3000 * 0.13 + 140 * 0.65) / 1e6, 9);
-    // one line per call, and one for the breaker that opened; never a key
-    expect(s.logs.some((l) => /^\[ai\] nearai Qwen\/Qwen3\.6-35B-A3B-FP8 Yolk Street Bakery decision \(first look\): 0\+0 tokens, 0\.000000 USD, failed \(NEAR AI Cloud 402/.test(l))).toBe(true);
+    // one line per call; never a key
     expect(s.logs.some((l) => /^\[ai\] serv gpt-6-luna Yolk Street Bakery decision \(first look\): 3000\+140 tokens, 0\.000481 USD, answered$/.test(l))).toBe(true);
-    expect(s.logs.filter((l) => /NEAR AI Cloud refused \(a bad key or no credits\) \(HTTP 402\): skipped for 30 min/.test(l))).toHaveLength(1);
     expect(s.logs.join('\n')).not.toMatch(/test-key/);
     await s.db.close();
   });
 
-  it('with SERV failing too, the rules decide, counted as a fallback; both breakers are paused', async () => {
-    const s = await setup({ near: () => 402, serv: () => 503 });
+  it('with SERV failing, the rules decide, counted as a fallback; its breaker is paused', async () => {
+    const s = await setup({ serv: () => 503 });
     const r = await decide(bakery(), s.opts);
     expect(r).toMatchObject({ brain: 'rules', fallback: true });
     expect(r.decision).toEqual(ruleDecision(bakery()));
-    expect(s.opts.chain.status()).toMatchObject({ nearai: { state: 'paused', lastStatus: 402, retryInS: 1800 }, serv: { state: 'paused', lastStatus: 503, retryInS: 120 } });
+    expect(s.opts.chain.status()).toMatchObject({ serv: { state: 'paused', lastStatus: 503, retryInS: 120 } });
     expect((await s.opts.budget.usage()).fallbacks).toBe(1);
-    // the next decision tries neither: no request, rules
+    // the next decision makes no request: rules
     expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: true });
-    expect([s.near.length, s.serv.length]).toEqual([1, 1]);
+    expect(s.serv).toHaveLength(1);
     await s.db.close();
   });
 
-  it('a 402 skips NEAR AI for 30 minutes, then it is tried once more; the breaker logs its change once', async () => {
-    const s = await setup({ near: () => 402, serv: asRules });
+  it('a 402 skips SERV for 30 minutes, then it is tried once more; the breaker logs its change once', async () => {
+    const s = await setup({ serv: () => 402 });
     for (let i = 0; i < 5; i++) await decide(bakery(), s.opts);
-    expect(s.near).toHaveLength(1);
-    expect(s.serv).toHaveLength(5);
+    expect(s.serv).toHaveLength(1);
     s.clock.t += PAUSE_MS.refused;
     await decide(bakery(), s.opts);
-    expect(s.near).toHaveLength(2);
+    expect(s.serv).toHaveLength(2);
     // the same refusal again: no second breaker line
     expect(s.logs.filter((l) => /skipped for 30 min/.test(l))).toHaveLength(1);
     await s.db.close();
@@ -161,8 +151,8 @@ describe('the provider chain', () => {
     expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'serv' });
     expect(s.opts.chain.status().serv).toEqual({ state: 'answering' });
     expect(s.logs.filter((l) => l.startsWith('[ai] SERV Reasoning'))).toEqual([
-      '[ai] SERV Reasoning rate limited (HTTP 429): skipped for 30 s, then tried again; the next provider or the rules decide meanwhile',
-      '[ai] SERV Reasoning down or slow (HTTP 500): skipped for 2 min, then tried again; the next provider or the rules decide meanwhile',
+      '[ai] SERV Reasoning rate limited (HTTP 429): skipped for 30 s, then tried again; the next step of the chain decides meanwhile',
+      '[ai] SERV Reasoning down or slow (HTTP 500): skipped for 2 min, then tried again; the next step of the chain decides meanwhile',
       '[ai] SERV Reasoning is answering again',
     ]);
     await s.db.close();
@@ -196,10 +186,14 @@ describe('cost control', () => {
   });
 
   it("each agent's own cap counts failed calls: past it, the rules", async () => {
-    const s = await setup({ near: () => 500, serv: asRules, agentCap: { calls: 3 } });
-    // NEAR fails once (then is paused), SERV answers twice: three calls for this agent
-    for (let i = 0; i < 4; i++) await decide(bakery(), s.opts);
-    expect(s.near.length + s.serv.length).toBe(3);
+    let fail = true;
+    const s = await setup({ serv: (b) => (fail ? 500 : asRules(b)), agentCap: { calls: 3 } });
+    // SERV fails once (then is paused for 2 minutes), then answers twice: three calls for this agent
+    await decide(bakery(), s.opts);
+    fail = false;
+    s.clock.t += PAUSE_MS.down.first;
+    for (let i = 0; i < 3; i++) await decide(bakery(), s.opts);
+    expect(s.serv.length).toBe(3);
     expect(await s.opts.budget.agentUsage('sample-bakery')).toMatchObject({ calls: 2, failures: 1, fallbacks: 2 });
     // another agent still has its own room
     expect(await decide(sampleContext('trader', 'normal'), s.opts)).toMatchObject({ brain: 'serv' });
@@ -270,9 +264,9 @@ describe('cost control', () => {
   });
 
   it('the daily spend line: calls and USD by provider against the cap', async () => {
-    const s = await setup({ near: () => 402, serv: asRules });
+    const s = await setup({ serv: asRules });
     await decide(bakery(), s.opts);
-    expect(await spendLine(s.opts.budget)).toBe('[ai] today: nearai 0 calls (1 failed) 0.0000 USD, serv 1 calls 0.0005 USD; cap 1.50 USD');
+    expect(await spendLine(s.opts.budget)).toBe('[ai] today: graphs 0 runs 0.0000 USD, plain SERV 1 calls 0.0005 USD; cap 1.50 USD');
     await s.db.close();
   });
 });
@@ -281,7 +275,10 @@ describe('the mode the game reports', () => {
   it('rules with no provider; serv once SERV answers (market, each agent, /healthz); rules again once it is refused', async () => {
     const rulesOnly = await makeGame({ cast: true, seed: 5 });
     expect((await rulesOnly.game.getMarketState()).aiMode).toBe('rules');
-    expect((await rulesOnly.game.aiStatus()).providers).toEqual({ nearai: { state: 'off' }, serv: { state: 'off' } });
+    expect((await rulesOnly.game.aiStatus()).providers).toEqual({
+      serv: { state: 'off' },
+      graphs: { 'agent-day': { state: 'off' }, 'haggle-round': { state: 'off' }, 'weekly-strategy': { state: 'off' }, 'rival-entry': { state: 'off' } },
+    });
     await rulesOnly.db.close();
 
     let refuse = false;
@@ -298,11 +295,11 @@ describe('the mode the game reports', () => {
     expect(answered.size).toBeGreaterThanOrEqual(7);
     for (const a of market.agents) expect(a.brain).toBe(answered.has(a.name) ? 'serv' : 'rules');
     const status = await t.game.aiStatus();
-    expect(status).toMatchObject({ mode: 'serv', providers: { nearai: { state: 'off' }, serv: { state: 'answering' } }, capUsd: 1 });
+    expect(status).toMatchObject({ mode: 'serv', providers: { serv: { state: 'answering' }, graphs: { 'agent-day': { state: 'off' } } }, capUsd: 1 });
     expect(status.calls).toBe(servBodies.length);
     expect(status.todayUsd).toBeGreaterThan(0);
     expect(JSON.stringify(status)).not.toMatch(/key/i);
-    expect(t.logs.some((l) => /^\[ai\] today: nearai 0 calls 0\.0000 USD, serv \d+ calls 0\.\d{4} USD; cap 1\.00 USD; mode serv$/.test(l))).toBe(true);
+    expect(t.logs.some((l) => /^\[ai\] today: graphs 0 runs 0\.0000 USD, plain SERV \d+ calls 0\.\d{4} USD; cap 1\.00 USD; mode serv$/.test(l))).toBe(true);
     // a routine next day: no new calls for agents that just decided
     const before = servBodies.length;
     t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;

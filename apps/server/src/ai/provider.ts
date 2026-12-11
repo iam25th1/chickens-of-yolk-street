@@ -1,9 +1,10 @@
-// The model providers an agent can decide with, behind one small interface. NEAR AI Cloud and SERV
-// Reasoning both speak the OpenAI chat format (POST {base}/chat/completions with a Bearer key), so
-// plain fetch is enough and no SDK is pinned. Server-side only: keys never leave here, and an error
-// carries the provider, the HTTP status and the request id, never a key.
+// The model provider behind one small interface: SERV Reasoning by OpenServ, the only one. Its plain
+// calls speak the OpenAI chat format (POST {base}/chat/completions with a Bearer key), so plain fetch
+// is enough and no SDK is pinned; its Graph Sharding graphs are called in ai/graph-client.ts.
+// Server-side only: keys never leave here, and an error carries the provider, the HTTP status and the
+// request id, never a key.
 
-export type ProviderName = 'nearai' | 'serv';
+export type ProviderName = 'serv';
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -37,12 +38,10 @@ export interface InferenceProvider {
   readonly name: ProviderName;
   /** The provider's name for logs. */
   readonly label: string;
-  /** The main model: weekly reflections, and hard days where `mainOnHardDays`. */
+  /** The main model: weekly reflections. */
   readonly model: string;
-  /** The cheap model: the other decisions. */
+  /** The cheap model: every decision. */
   readonly cheapModel: string;
-  /** Hard days (a crash, a glut, a struggling agent) go to the main model; else to the cheap one. */
-  readonly mainOnHardDays: boolean;
   /** Least time between two calls, in ms. */
   readonly minGapMs: number;
   /** Prompt tokens the provider adds to every call on its own (billed, not sent by us). */

@@ -25,6 +25,7 @@ import { num, type Queryable } from '../db/db';
 import { CAST, nameFor } from '../agents/cast';
 import type { AgentContext, Decision, FarmAction, FarmBrief, WeekNumbers } from '../agents/decision';
 import { ENTRANTS, entrantName } from '../agents/entrants';
+import type { EntryInput } from '../agents/graph-steps';
 import type { Candidate } from './cards';
 import {
   AGENT_COLUMNS,
@@ -124,10 +125,11 @@ export async function aiFarmCounts(q: Queryable): Promise<{ open: number; pendin
  * a day); under the floor of open AI farms they enter whatever the chance, until the floor is met.
  * The game's seeded rng decides, so a seed replays the same street.
  */
-export async function enterAiFarms(ctx: Ctx, createFarm: CreateFarm): Promise<AgentRow[]> {
+export async function enterAiFarms(ctx: Ctx, createFarm: CreateFarm, verdict: EntryChoice | null = null): Promise<AgentRow[]> {
   const entered: AgentRow[] = [];
   for (let i = 0; i < ECONOMY.agents.entry.minAiFarms + 1; i++) {
-    const one = await enterAiFarm(ctx, createFarm);
+    // the rival-entry graph's verdict stands in for the chance once, on the first unforced entry
+    const one = await enterAiFarm(ctx, createFarm, i === 0 ? verdict : null);
     if (!one) break;
     entered.push(one);
     if ((await aiFarmCounts(ctx.q)).open >= ECONOMY.agents.entry.minAiFarms) break;
@@ -135,7 +137,48 @@ export async function enterAiFarms(ctx: Ctx, createFarm: CreateFarm): Promise<Ag
   return entered;
 }
 
-async function enterAiFarm(ctx: Ctx, createFarm: CreateFarm): Promise<AgentRow | null> {
+/** The rival-entry graph's answer for today: enter or wait, and which entrant. */
+export interface EntryChoice {
+  enter: boolean;
+  entrant: string | null;
+}
+
+/**
+ * The rival-entry graph's input when an unforced entry is possible now (under the cap, and eggs ran
+ * short or a rival went bust lately); null otherwise (no call is worth making). Read only.
+ */
+export async function entryCandidate(ctx: Ctx, seed: number): Promise<EntryInput | null> {
+  const e = ECONOMY.agents.entry;
+  const counts = await aiFarmCounts(ctx.q);
+  if (counts.open < e.minAiFarms || counts.open + counts.pending >= counts.cap) return null;
+  const closed = await ctx.q.query('SELECT supply, reference FROM market_days WHERE closed_at IS NOT NULL ORDER BY day DESC LIMIT $1', [e.scarceDays]);
+  const scarce = closed.length === e.scarceDays && closed.every((d) => d.reference !== null && num(d.supply) < num(d.reference));
+  const [bust] = await ctx.q.query(`SELECT name FROM agents WHERE role = 'rival' AND status = 'bust' AND bust_day >= $1 ORDER BY bust_day DESC LIMIT 1`, [ctx.day - e.bustLookbackDays]);
+  if (!scarce && !bust) return null;
+  const openKeys = (await ctx.q.query<{ entrant_key: string }>(`SELECT entrant_key FROM agents WHERE status = 'open' AND entrant_key IS NOT NULL`)).map((r) => r.entrant_key);
+  const free = ENTRANTS.filter((x) => !openKeys.includes(x.key));
+  const taken = (await ctx.q.query<{ name: string }>('SELECT name FROM farms WHERE bust_day IS NULL')).map((r) => r.name);
+  return {
+    day: ctx.day,
+    signals: {
+      supplyOverDemand: closed
+        .map((d) => (num(d.reference) > 0 ? Math.round((num(d.supply) / num(d.reference)) * 100) / 100 : 1))
+        .reverse(),
+      scarceDaysNeeded: e.scarceDays,
+      recentBust: bust ? String(bust.name) : null,
+      aiFarmsOpen: counts.open,
+      pending: counts.pending,
+      cap: counts.cap,
+      players: counts.players,
+      minAiFarms: e.minAiFarms,
+    },
+    entrants: (free.length ? free : ENTRANTS).map((x) => ({ key: x.key, name: entrantName(x, 1), persona: x.persona.slice(0, 160), cash: x.farm.cash, hens: x.farm.hens, feedKg: x.farm.feed.kg })),
+    taken: taken.slice(0, 40),
+    seed,
+  };
+}
+
+async function enterAiFarm(ctx: Ctx, createFarm: CreateFarm, verdict: EntryChoice | null = null): Promise<AgentRow | null> {
   const e = ECONOMY.agents.entry;
   const counts = await aiFarmCounts(ctx.q);
   const forced = counts.open < e.minAiFarms;
@@ -148,12 +191,14 @@ async function enterAiFarm(ctx: Ctx, createFarm: CreateFarm): Promise<AgentRow |
       ctx.day - e.bustLookbackDays,
     ]);
     if (!scarce && !bust) return null;
-    if (ctx.rng() >= e.chance) return null;
-    why = scarce ? `supply under demand for ${e.scarceDays} days` : `${String(bust?.name)} went bust`;
+    // the rival-entry graph decides when it answered; else the rule's chance
+    if (verdict ? !verdict.enter : ctx.rng() >= e.chance) return null;
+    why = `${scarce ? `supply under demand for ${e.scarceDays} days` : `${String(bust?.name)} went bust`}${verdict ? ', by the rival-entry graph' : ''}`;
   }
   const openKeys = (await ctx.q.query<{ entrant_key: string }>(`SELECT entrant_key FROM agents WHERE status = 'open' AND entrant_key IS NOT NULL`)).map((r) => r.entrant_key);
   const free = ENTRANTS.filter((x) => !openKeys.includes(x.key));
-  const entrant = pick(ctx.rng, free.length ? free : ENTRANTS);
+  const chosen = !forced && verdict?.entrant ? free.find((x) => x.key === verdict.entrant) : undefined;
+  const entrant = chosen ?? pick(ctx.rng, free.length ? free : ENTRANTS);
   const [g] = await ctx.q.query('SELECT COALESCE(MAX(generation), 0) AS g FROM agents WHERE entrant_key = $1', [entrant.key]);
   const generation = num(g?.g) + 1;
   const taken = new Set((await ctx.q.query<{ name: string }>('SELECT name FROM farms WHERE bust_day IS NULL')).map((r) => r.name));

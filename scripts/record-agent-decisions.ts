@@ -1,8 +1,8 @@
 // Writes apps/server/test/fixtures/agent-replies.json: the recorded agent replies that the 30-day
-// model-vs-rules comparison (apps/server/test/agent-compare.test.ts) replays in place of NEAR AI.
+// model-vs-rules comparison (apps/server/test/agent-compare.test.ts) replays in place of a live model.
 //
 //   npx tsx scripts/record-agent-decisions.ts           # authored stand-ins, no model call
-//   npx tsx scripts/record-agent-decisions.ts --live    # record from NEAR AI Cloud (NEARAI_API_KEY, credits)
+//   npx tsx scripts/record-agent-decisions.ts --live    # record from SERV Reasoning's plain call (SERV_API_KEY, credits)
 //
 // Offline it writes the authored in-character replies from apps/server/test/recorded-model.ts. With
 // --live it sends every sample context (7 kinds, 3 situations) to the main model three times, with
@@ -12,7 +12,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AGENT_KINDS } from '@coys/shared';
-import { NearAiClient } from '../apps/server/src/ai/nearai';
+import { ServClient } from '../apps/server/src/ai/serv';
 import { DECISION_MAX_TOKENS, REFLECT_SYSTEM, REFLECTION_MAX_TOKENS, decisionFormat, decisionMessages } from '../apps/server/src/agents/brain';
 import { cleanText, validateDecision, type WeekNumbers } from '../apps/server/src/agents/decision';
 import { SITUATIONS, authoredReplies, sampleContext, type AgentReplies } from '../apps/server/test/recorded-model';
@@ -23,9 +23,9 @@ const { values } = parseArgs({ options: { live: { type: 'boolean', default: fals
 
 async function record(fixture: AgentReplies): Promise<AgentReplies> {
   if (existsSync(`${root}.env`)) process.loadEnvFile(`${root}.env`);
-  const apiKey = process.env.NEARAI_API_KEY;
-  if (!apiKey) throw new Error('--live needs NEARAI_API_KEY (and credits on the NEAR AI account)');
-  const client = new NearAiClient({ apiKey, baseUrl: process.env.NEARAI_BASE_URL, model: process.env.NEARAI_MODEL });
+  const apiKey = process.env.SERV_API_KEY;
+  if (!apiKey) throw new Error('--live needs SERV_API_KEY (and credits on the SERV account)');
+  const client = new ServClient({ apiKey, baseUrl: process.env.SERV_BASE_URL, model: process.env.SERV_MODEL });
   const week: WeekNumbers = { fromDay: 5, toDay: 12, cashStart: 300, cashNow: 262, deals: 4, refusals: 3, bustsSeen: 1, multiplierLow: 0.62, multiplierHigh: 1.31, glutDays: 2 };
   for (const kind of AGENT_KINDS) {
     for (const situation of SITUATIONS) {

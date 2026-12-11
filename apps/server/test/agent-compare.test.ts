@@ -10,7 +10,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_KINDS, ECONOMY } from '@coys/shared';
-import { NEARAI_DEFAULT_CHEAP_MODEL, NEARAI_DEFAULT_MODEL } from '../src/ai/nearai';
 import { SERV_DEFAULT_CHEAP_MODEL, SERV_DEFAULT_MODEL } from '../src/ai/serv';
 import { ASSUMED_PRICING, decisionFormat, priceOf } from '../src/agents/brain';
 import { DEFAULT_DAILY_CAP_USD } from '../src/env';
@@ -108,7 +107,6 @@ function creditsReport(runs: Run[]): { lines: string[]; numbers: { callsPerAgent
   const cost = (price: { input: number; output: number }, prompt: number, completion: number): number => (prompt * price.input + completion * price.output) / 1e6;
   const day = realDay * agentsPerDay;
   const providers: ProviderCost[] = [
-    { name: 'nearai', main: NEARAI_DEFAULT_MODEL, cheap: NEARAI_DEFAULT_CHEAP_MODEL, overhead: 0, mainOnHardDays: true },
     { name: 'serv', main: SERV_DEFAULT_MODEL, cheap: SERV_DEFAULT_CHEAP_MODEL, overhead: 200, mainOnHardDays: false },
   ].map((p) => {
     const main = priceOf(new Map(), p.main);
@@ -154,7 +152,7 @@ describe('model against rules, 30 days', () => {
       for (const text of fixture.reflections[kind]) expect(text.length).toBeLessThanOrEqual(400);
     }
     expect(fixture.invalid.every((r) => validateDecision(r, sampleContext('bakery', 'normal')) === null)).toBe(true);
-    expect(ASSUMED_PRICING[NEARAI_DEFAULT_MODEL]).toBeDefined();
+    expect(ASSUMED_PRICING[SERV_DEFAULT_CHEAP_MODEL]).toBeDefined();
   });
 
   it('five seeds, twice: the recorded model and the rules; prints the comparison and the credits needed', async () => {

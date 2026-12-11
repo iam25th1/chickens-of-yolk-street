@@ -7,7 +7,6 @@ import {
   creditDue,
   eggPrice,
   toMilli,
-  traderPrice,
   type AgentKind,
   type CardChoice,
   type CardKind,
@@ -21,6 +20,8 @@ import { num } from '../db/db';
 import { lineFor, personalityFor, replyFor, reserveFor } from '../agents/cast';
 import type { Offer } from '../agents/decision';
 import { haggleStep } from '../agents/haggle';
+import { parsePlan, type HagglePlan } from '../agents/graph-steps';
+import { offerTerms } from '../agents/offer-price';
 import {
   ActionError,
   AGENT_COLUMNS,
@@ -45,6 +46,8 @@ import { bumpStats } from './profile';
 export interface Candidate {
   agent: AgentRow;
   offer: Offer;
+  /** The haggle the agent prepared with this offer (haggle-round, chained from its agent-day). */
+  plan?: HagglePlan;
 }
 
 type Side = 'agent_buys' | 'agent_sells' | 'none';
@@ -61,7 +64,6 @@ const CHOICES: Record<CardKind, CardChoice[]> = {
   'player-trade': ['accept', 'decline'],
 };
 
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const coins = (milli: number): string => (milli / 1000).toFixed(2);
 
 interface CardRow {
@@ -82,6 +84,7 @@ interface CardRow {
   days: number | null;
   ref: string | null;
   line: string;
+  plan: HagglePlan | null;
 }
 
 const toCard = (r: Record<string, unknown>): CardRow => ({
@@ -102,6 +105,7 @@ const toCard = (r: Record<string, unknown>): CardRow => ({
   days: r.days === null || r.days === undefined ? null : num(r.days),
   ref: (r.ref as string | null) ?? null,
   line: String(r.line),
+  plan: parsePlan(r.haggle_plan),
 });
 
 export async function cardView(ctx: Ctx, c: CardRow): Promise<CardView> {
@@ -139,39 +143,6 @@ export async function farmCards(ctx: Ctx, farmId: string): Promise<CardView[]> {
   return Promise.all(rows.map((r) => cardView(ctx, toCard(r))));
 }
 
-/** Prices an offer for a farm, in milli-coins per unit, with the side that haggles. */
-function price(o: Offer, m: number): { unit: number; qty: number; side: Side; grade: EggGrade | 'any' | null; tier: FeedTier | null; days: number | null } {
-  const white = eggPrice('white', m, []);
-  switch (o.kind) {
-    case 'bulk-order':
-      return { unit: toMilli(clamp(o.priceShare, 0.4, 1) * white), qty: o.qty, side: 'agent_buys', grade: 'any', tier: null, days: null };
-    case 'premium-order': {
-      const live = eggPrice(o.grade, m, []);
-      const cap = ECONOMY.buyers.trader.resale[o.grade] * 0.95;
-      return { unit: toMilli(Math.min(cap, clamp(o.priceShare, 1, 1.6) * live)), qty: o.qty, side: 'agent_buys', grade: o.grade, tier: null, days: null };
-    }
-    case 'standing-contract':
-      return { unit: toMilli(clamp(o.priceShare, 0.8, 1.6) * white), qty: o.qtyPerDay, side: 'agent_buys', grade: 'any', tier: null, days: o.days };
-    case 'feed-deal':
-      return { unit: toMilli(clamp(o.priceShare, 0.8, 1.6) * ECONOMY.feed.tiers[o.tier].bagPrice), qty: o.bags, side: 'agent_sells', grade: null, tier: o.tier, days: null };
-    case 'credit-terms':
-      return {
-        unit: toMilli(clamp(o.priceShare, 0.85, 1.4) * ECONOMY.feed.tiers[o.tier].bagPrice),
-        qty: o.bags,
-        side: 'agent_sells',
-        grade: null,
-        tier: o.tier,
-        days: ECONOMY.suppliers.loyalist.creditDays,
-      };
-    case 'undercut':
-      return { unit: toMilli(clamp(o.priceShare, 0.7, 1) * traderPrice(o.grade === 'golden' ? 'golden' : 'brown', m)), qty: o.qty, side: 'none', grade: o.grade, tier: null, days: null };
-    case 'buyout-offer':
-      return { unit: toMilli(clamp(o.priceShare, 0.5, 1.2) * ECONOMY.hen.price), qty: o.hens, side: 'agent_buys', grade: null, tier: null, days: null };
-    case 'glut-warning':
-      return { unit: 0, qty: 0, side: 'none', grade: null, tier: null, days: null };
-  }
-}
-
 function score(kind: CardKind, unit: number, qty: number, crash: boolean): number {
   if (kind === 'glut-warning') return crash ? 1e9 : 1;
   if (kind === 'feed-deal' || kind === 'credit-terms') return 40_000 + qty * 1000;
@@ -185,12 +156,12 @@ function score(kind: CardKind, unit: number, qty: number, crash: boolean): numbe
 export async function createCards(ctx: Ctx, candidates: Candidate[], playerTrades: { farmId: string; orderId: string }[]): Promise<number> {
   const m = await liveMultiplier(ctx);
   const crash = m <= ECONOMY.market.crashAt;
-  const byFarm = new Map<string, { agent: AgentRow | null; offer: Offer | null; orderId?: string; s: number }[]>();
+  const byFarm = new Map<string, { agent: AgentRow | null; offer: Offer | null; plan?: HagglePlan; orderId?: string; s: number }[]>();
   for (const c of candidates) {
-    const p = price(c.offer, m);
+    const p = offerTerms(c.offer, m);
     const list = byFarm.get(c.offer.farmId) ?? [];
     if (list.some((x) => x.agent?.id === c.agent.id)) continue;
-    list.push({ agent: c.agent, offer: c.offer, s: score(c.offer.kind, p.unit, p.qty, crash) });
+    list.push({ agent: c.agent, offer: c.offer, ...(c.plan ? { plan: c.plan } : {}), s: score(c.offer.kind, p.unit, p.qty, crash) });
     byFarm.set(c.offer.farmId, list);
   }
   for (const t of playerTrades) {
@@ -207,7 +178,7 @@ export async function createCards(ctx: Ctx, candidates: Candidate[], playerTrade
     for (const [i, item] of pick.entries()) {
       const at = Math.floor((ECONOMY.cards.arriveAt[i] ?? 0.7) * ctx.dayMs);
       if (item.offer && item.agent) {
-        const p = price(item.offer, m);
+        const p = offerTerms(item.offer, m);
         const kind = item.agent.kind as AgentKind;
         const memory = await loadMemory(ctx.q, item.agent.id, farmId);
         const reserve = p.side === 'none' ? p.unit : Math.round(reserveFor(kind, p.unit, p.side, memory, personalityFor(kind, item.agent.entrant)));
@@ -216,9 +187,9 @@ export async function createCards(ctx: Ctx, candidates: Candidate[], playerTrade
           item.offer.line.trim().slice(0, 160) ||
           lineFor(kind, item.offer.kind, { qty: p.qty, price: coins(p.unit), tier: p.tier ?? '', days: p.days ?? '', grade: p.grade ?? '', due });
         await ctx.q.query(
-          `INSERT INTO cards (id, farm_id, agent_id, kind, day, arrive_at_ms, offer_milli, reserve_milli, side, qty, grade, tier, days, line)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-          [newId(), farmId, item.agent.id, item.offer.kind, ctx.day, at, p.unit, reserve, p.side, p.qty, p.grade, p.tier, p.days, line],
+          `INSERT INTO cards (id, farm_id, agent_id, kind, day, arrive_at_ms, offer_milli, reserve_milli, side, qty, grade, tier, days, line, haggle_plan)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+          [newId(), farmId, item.agent.id, item.offer.kind, ctx.day, at, p.unit, reserve, p.side, p.qty, p.grade, p.tier, p.days, line, item.plan && p.side !== 'none' ? JSON.stringify(item.plan) : null],
         );
       } else if (item.orderId) {
         const order = await loadOrderById(ctx, item.orderId);
@@ -442,7 +413,19 @@ export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: 
       const agent = await agentFor(ctx, card);
       const kind = agent.kind as AgentKind;
       const askMilli = toMilli(ask);
-      const result = haggleStep({ offer: card.offerMilli, reserve: card.reserveMilli, round: card.round, side: card.side }, askMilli, personalityFor(kind, agent.entrant));
+      let result = haggleStep({ offer: card.offerMilli, reserve: card.reserveMilli, round: card.round, side: card.side }, askMilli, personalityFor(kind, agent.entrant));
+      // the first counter gets the answer the agent prepared with its offer (haggle-round), within
+      // the same limits: an ask on its side of the floor is still accepted and an insult still walks
+      const plan = card.round === 0 ? card.plan : null;
+      let planLine = '';
+      if (plan && result.outcome !== 'accept' && !(result.outcome === 'walk' && result.insulted)) {
+        if (plan.response === 'WALK') result = { outcome: 'walk', insulted: false };
+        else {
+          const target = card.offerMilli + (card.reserveMilli - card.offerMilli) * (plan.response === 'ACCEPT' ? 1 : plan.concede);
+          result = { outcome: 'counter', offer: card.side === 'agent_buys' ? Math.min(target, askMilli) : Math.max(target, askMilli) };
+          planLine = plan.line;
+        }
+      }
       if (result.outcome === 'accept') {
         await remember(ctx, agent.id, farm.id, { haggles_won: 1 });
         card.line = replyFor(kind, 'win', { price: coins(askMilli) });
@@ -454,7 +437,7 @@ export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: 
         const offer = Math.round(result.offer);
         card.offerMilli = offer;
         card.round += 1;
-        card.line = replyFor(kind, 'counter', { price: coins(offer) });
+        card.line = planLine ? planReply(planLine, coins(offer)) : replyFor(kind, 'counter', { price: coins(offer) });
         await ctx.q.query('UPDATE cards SET offer_milli = $2, round = $3, line = $4 WHERE id = $1', [card.id, offer, card.round, card.line]);
         const mood = card.round >= ECONOMY.haggle.maxRounds - 1 ? 'cross' : 'firm';
         emit(ctx, farm, { kind: 'haggle', card: await cardView(ctx, card), mood });
@@ -469,6 +452,10 @@ export async function respondCard(ctx: Ctx, farm: Farm, cardId: string, choice: 
     }
   }
 }
+
+/** A prepared counter line with its price: in place of {price}, else after the line. */
+export const planReply = (line: string, price: string): string =>
+  (line.includes('{price}') ? line.replaceAll('{price}', price) : `${line.replace(/[.!?]*$/, '.')} ${price} each.`).slice(0, 160);
 
 /**
  * The tour's practice offer: a buyer asks for a few eggs at a little under today's white price,

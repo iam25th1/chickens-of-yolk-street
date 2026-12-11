@@ -1,5 +1,6 @@
-// Agent decisions: the rule strategy on routine days, and a model on the days that matter, through
-// the provider chain (NEAR AI Cloud, then SERV Reasoning, then the rules). A model call is made only
+// Agent decisions: the rule strategy on routine days, and SERV Reasoning on the days that matter:
+// first the agent's Graph Sharding graph (when its gr_ id is set), then one plain SERV call, then the
+// rules (graph-brain.ts runs the graphs; graph-steps.ts holds their code side). A model call is made only
 // on an agent's first look (no model decision yet, such as a new AI farm's first day), for its weekly
 // reflection (the week's strategy), and, at most once in LLM_DECISION_GAP_DAYS in-game days, on a hard
 // day (a crash or glut, or its cash under its struggle line) or a price move past LLM_PRICE_MOVE since
@@ -14,52 +15,75 @@ import { createHash } from 'node:crypto';
 import type { AiMode } from '@coys/shared';
 import type { Db } from '../db/db';
 import { num } from '../db/db';
+import { ECONOMY, type BrainPath, type BrainStep } from '@coys/shared';
 import { CALL_TIMEOUT_MS, MIN_CALL_MS, type ProviderChain } from '../ai/chain';
-import { NEARAI_DEFAULT_MODEL } from '../ai/nearai';
+import type { GraphClient } from '../ai/graph-client';
 import { asProviderError, type ChatMessage, type InferenceProvider, type Pricing, type ProviderName } from '../ai/provider';
 import { SERV_PRICES } from '../ai/serv';
-import { brokeLine, personaFor, personalityFor } from './cast';
-import { REASON_MAX, cleanText, decisionJsonSchema, emptyDecision, hardDay, validateDecision, type AgentContext, type Decision, type FarmBrief, type WeekNumbers } from './decision';
+import { brokeLine, personaFor, personalityFor, reserveFor } from './cast';
+import { REASON_MAX, cleanText, decisionJsonSchema, emptyDecision, hardDay, validateDecision, type AgentContext, type Decision, type FarmBrief, type Offer, type WeekNumbers } from './decision';
+import { callGraph, graphSteps, newTraceId, scrub, type TraceDraft, type TraceSink } from './graph-brain';
+import {
+  actionSummary,
+  agentDayInput,
+  checkAction,
+  clampHaggle,
+  composeDecision,
+  entryOutputSchema,
+  entrySignals,
+  expectedAsk,
+  haggleMargin,
+  pickEntrant,
+  planFrom,
+  readSnapshot,
+  skipCheck,
+  storeNote,
+  weeklyInput,
+  weekSummary,
+  type EntryInput,
+  type HaggleInput,
+  type HagglePlan,
+} from './graph-steps';
+import { offerTerms } from './offer-price';
 import { ruleDecision, ruleReflection } from './rules';
+
+/** Where model spend is booked: a graph run, or a plain SERV call. */
+export type SpendSource = 'graph' | ProviderName;
 
 export type { Pricing } from '../ai/provider';
 
 export interface DecisionResult {
   decision: Decision;
-  /** Who decided: the rules, a provider, or nobody (a struggling agent sitting the day out). */
-  brain: 'rules' | ProviderName | 'skipped';
+  /** Who decided: the rules, the agent's graph, the plain SERV call, or nobody (a struggling agent sitting the day out). */
+  brain: 'rules' | SpendSource | 'skipped';
   model: string | null;
   fallback: boolean;
   /** The model call made and the tokens it used, when one was made (also when its reply was unusable). */
   tokens?: Tokens;
+  /** The decision's trace (graph_runs), when it went through the router. */
+  trace?: string;
+  /** The haggle prepared for its offer (chained haggle-round run), when there is one. */
+  haggle?: { farmId: string; kind: Offer['kind']; plan: HagglePlan };
 }
 
 export interface ReflectionResult {
   text: string;
-  brain: 'rules' | ProviderName;
+  brain: 'rules' | SpendSource;
   model: string | null;
   fallback: boolean;
   tokens?: Tokens;
 }
 
 export interface Tokens {
-  provider: ProviderName;
+  provider: SpendSource;
   model: string;
   tier: 'main' | 'cheap';
   prompt: number;
   completion: number;
 }
 
-/**
- * Prices the server charges each model when nothing else says (USD per million tokens). NEAR AI Cloud
- * did not answer while its two were set (402, no credits), so they are estimates for a small
- * open-weight model and a flash model (NEARAI_MAIN_PRICE and NEARAI_CHEAP_PRICE override them, as
- * /v1/models does when it answers). SERV's are its published prices (ai/serv.ts).
- */
-export const ASSUMED_PRICING: Readonly<Record<string, Pricing>> = {
-  [NEARAI_DEFAULT_MODEL]: { input: 0.2, output: 0.8 },
-  ...SERV_PRICES,
-};
+/** Prices the server charges each model when nothing else says (USD per million tokens): SERV's published prices (ai/serv.ts). */
+export const ASSUMED_PRICING: Readonly<Record<string, Pricing>> = { ...SERV_PRICES };
 
 /** A model with no known price is priced high, so a cap is never crossed by surprise. */
 export const UNKNOWN_PRICING: Pricing = { input: 1, output: 5 };
@@ -159,12 +183,12 @@ export class InferenceBudget {
     return { calls: num(r?.calls ?? 0), failures: num(r?.failures ?? 0), fallbacks: num(r?.fallbacks ?? 0), spendUsd: num(r?.spend_micro_usd ?? 0) / 1e6 };
   }
 
-  /** Today's calls, failures, tokens and spend by provider. */
-  async providerUsage(): Promise<Record<ProviderName, ProviderUsage>> {
+  /** Today's calls, failures, tokens and spend by source: graph runs and plain SERV calls. */
+  async providerUsage(): Promise<Record<SpendSource, ProviderUsage>> {
     const zero = (): ProviderUsage => ({ calls: 0, failures: 0, promptTokens: 0, completionTokens: 0, spendUsd: 0 });
-    const out: Record<ProviderName, ProviderUsage> = { nearai: zero(), serv: zero() };
+    const out: Record<SpendSource, ProviderUsage> = { graph: zero(), serv: zero() };
     for (const r of await this.db.query('SELECT * FROM provider_usage WHERE utc_day = $1', [this.today()])) {
-      if (r.provider !== 'nearai' && r.provider !== 'serv') continue;
+      if (r.provider !== 'graph' && r.provider !== 'serv') continue;
       out[r.provider] = { calls: num(r.calls), failures: num(r.failures), promptTokens: num(r.prompt_tokens), completionTokens: num(r.completion_tokens), spendUsd: num(r.spend_micro_usd) / 1e6 };
     }
     return out;
@@ -196,8 +220,8 @@ export class InferenceBudget {
     );
   }
 
-  /** One model call, answered or failed: for the shared cap, the agent's caps and its provider's row. */
-  async recordCall(r: { provider: ProviderName; agentId: string; ok: boolean; prompt: number; completion: number; spendUsd: number }): Promise<void> {
+  /** One model call or graph run, answered or failed: for the shared cap, the agent's caps and its source's row. */
+  async recordCall(r: { provider: SpendSource; agentId: string; ok: boolean; prompt: number; completion: number; spendUsd: number }): Promise<void> {
     const field = r.ok ? 'calls' : 'failures';
     const micro = Math.round(r.spendUsd * 1e6);
     const day = this.today();
@@ -250,6 +274,10 @@ export class DecisionCache {
 
 export interface BrainOptions {
   chain: ProviderChain;
+  /** The agents' graphs; each is used only when its gr_ id is set. */
+  graphs?: GraphClient;
+  /** Where decision traces go (graph_runs). */
+  traces?: TraceSink;
   budget: InferenceBudget;
   pricing: Map<string, Pricing>;
   log: (line: string) => void;
@@ -355,7 +383,7 @@ interface Ask {
   what: 'decision' | 'reflection';
   /** Why it is asked, for the log. */
   why: string;
-  tier: (p: InferenceProvider) => 'main' | 'cheap';
+  tier: 'main' | 'cheap';
   messages: ChatMessage[];
   maxTokens: number;
   responseFormat?: Record<string, unknown>;
@@ -372,8 +400,10 @@ type Answer = { provider: InferenceProvider; model: string; key: string | null }
 async function ask(c: AgentContext, opts: BrainOptions, a: Ask): Promise<Answer | null> {
   const { chain, budget, log } = opts;
   const today = budget.today();
+  // once a reserve did not fit today, nothing more is called until 00:00 UTC (graphs and plain calls alike)
+  if (chain.capReachedOn === today) return null;
   for (const p of chain.ready()) {
-    const tier = a.tier(p);
+    const tier = a.tier;
     const model = tier === 'main' ? p.model : p.cheapModel;
     const key = opts.cache ? DecisionCache.key(model, `${c.agent.role} ${a.what}`, a.messages) : null;
     const cached = key ? opts.cache?.get(key, today) : null;
@@ -430,52 +460,349 @@ export const ruleResult = (c: AgentContext, fallback = false): DecisionResult =>
   fallback,
 });
 
-/** One agent's decision: the rules on a routine day, else a model through the chain, falling back to the rules. */
+/** A decision in a few words, for traces. */
+export function decisionSummary(d: Decision): string {
+  const parts: string[] = [];
+  const sells = d.sellOrders.length + d.farmActions.filter((a) => a.t === 'sell').length;
+  if (sells) parts.push(`${sells} sale${sells === 1 ? '' : 's'}`);
+  const feed = d.farmActions.filter((a) => a.t === 'buyFeed' || a.t === 'buyFeedOnCredit').length;
+  if (feed) parts.push('feed');
+  if (d.offers.length) parts.push(`${d.offers.length} offer${d.offers.length === 1 ? '' : 's'}`);
+  if (d.buyOrders.length || d.fills.length) parts.push(`${d.buyOrders.length + d.fills.length} buys`);
+  const restock = d.restock.cheap + d.restock.standard + d.restock.premium;
+  if (restock) parts.push(`restock ${restock}`);
+  return parts.length ? parts.join(', ') : 'no move';
+}
+
+/** Stores a trace; a storage failure is logged, never thrown into a day close. */
+async function keep(opts: BrainOptions, draft: TraceDraft): Promise<string> {
+  if (!opts.traces) return draft.id;
+  try {
+    await opts.traces.record(draft);
+  } catch (err) {
+    opts.log(`[agents] trace not stored: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return draft.id;
+}
+
+const ruleStep = (out: string): BrainStep => ({ node: 'rules', type: 'script', model: null, ms: 0, out, usd: 0 });
+
+type TraceBase = Pick<TraceDraft, 'agentId' | 'agentName' | 'agentKind' | 'day'>;
+const traceBase = (c: AgentContext): TraceBase => ({ agentId: c.agent.id, agentName: c.agent.name, agentKind: c.agent.kind, day: c.day });
+const farmNames = (c: AgentContext): Map<string, string> => new Map(c.farms.map((f) => [f.farmId, f.name]));
+const draft = (c: TraceBase, d: Omit<TraceDraft, 'id' | keyof TraceBase | 'requestId' | 'chainId'> & Partial<Pick<TraceDraft, 'id' | 'requestId' | 'chainId'>>): TraceDraft => ({
+  id: d.id ?? newTraceId(),
+  requestId: d.requestId ?? null,
+  chainId: d.chainId ?? null,
+  ...c,
+  ...d,
+});
+
+/**
+ * agent-day through its graph: the snapshot and the skip check run here first (the graph's own first
+ * two steps), so a day that would be skipped costs no call; then the run, its answer checked again
+ * (check_action) and laid over the rules' routine. An OFFER sends the offer on through haggle-round.
+ */
+async function decideByGraph(c: AgentContext, opts: BrainOptions, seen: DecideSeen, why: string): Promise<{ result: DecisionResult } | { why: string }> {
+  const input = agentDayInput(c, seen);
+  const t0 = performance.now();
+  const snap = readSnapshot(input);
+  const skip = skipCheck(input, snap);
+  const localMs = Math.round((performance.now() - t0) * 10) / 10;
+  const snapOut = `ratio ${snap.priceRatio}, stock ${snap.stock}, coins ${snap.coinBuffer}, moves ${snap.allowed.join('/')}`;
+  if (skip.skip) {
+    const result = ruleResult(c);
+    const id = await keep(
+      opts,
+      draft(traceBase(c), {
+        graph: 'agent-day',
+        path: 'rules',
+        why: `${why}; skip check: ${skip.why}`,
+        steps: [
+          { node: 'read_snapshot', type: 'script', model: null, ms: localMs, out: snapOut, usd: 0 },
+          { node: 'skip_check', type: 'script', model: null, ms: 0, out: `skip: ${skip.why}`, usd: 0 },
+          ruleStep(`HOLD, routine by the rules: ${decisionSummary(result.decision)}`),
+        ],
+        input,
+        output: { skipped: true, move: 'HOLD', reason: result.decision.reason },
+        summary: `HOLD (skipped, no model): ${skip.why}`,
+        tokens: { prompt: 0, completion: 0 },
+        usd: 0,
+        ms: localMs,
+      }),
+    );
+    return { result: { ...result, trace: id } };
+  }
+  const call = await callGraph('agent-day', input, opts, c.agent);
+  if (!call.ok) return { why: call.why };
+  const action = checkAction(input, snap, call.run.output);
+  if (!action) {
+    opts.log(`[agents] ${c.agent.name}: agent-day answer failed check_action; falling back`);
+    return { why: 'graph answer failed check_action' };
+  }
+  const rule = validateDecision(ruleDecision(c), c) ?? emptyDecision('rules', '');
+  const decision = validateDecision(composeDecision(c, rule, action), c, (what) => opts.log(`[agents] ${c.agent.name}: dropped ${what}`));
+  if (!decision) return { why: 'graph decision failed validation' };
+  const path: { node: string; out: string; pick?: string }[] = [
+    { node: 'read_snapshot', out: snapOut },
+    { node: 'skip_check', out: `go: ${skip.why}` },
+  ];
+  if (action.skipped) path.push({ node: 'check_action', out: 'HOLD (skipped in the graph)' });
+  else {
+    if (action.regime) path.push({ node: 'regime', out: action.regime, pick: action.regime });
+    path.push({ node: 'move', out: action.move, pick: action.move });
+    if (action.move !== 'HOLD') path.push({ node: 'fill', out: `${actionSummary(action)}${action.reason ? `: "${action.reason}"` : ''}` });
+    path.push({ node: 'check_action', out: action.clamped.length ? `valid, clamped ${action.clamped.join(', ')}` : 'valid' });
+  }
+  const run = call.run;
+  const id = newTraceId();
+  const tokens = run.usage ?? { prompt: 0, completion: 0 };
+  await keep(
+    opts,
+    draft(traceBase(c), {
+      id,
+      graph: 'agent-day',
+      path: 'graph',
+      why,
+      steps: graphSteps('agent-day', path, run, call.usd),
+      input,
+      output: scrub(run.output),
+      summary: actionSummary(action),
+      tokens,
+      usd: call.usd,
+      ms: run.ms,
+      requestId: run.requestId,
+    }),
+  );
+  const haggle = action.move === 'OFFER' && decision.offers[0] ? await chainHaggle(c, opts, decision.offers[0], id) : undefined;
+  return {
+    result: {
+      decision,
+      brain: 'graph',
+      model: 'agent-day',
+      fallback: false,
+      tokens: { provider: 'graph', model: 'agent-day', tier: 'cheap', prompt: tokens.prompt, completion: tokens.completion },
+      trace: id,
+      ...(haggle ? { haggle } : {}),
+    },
+  };
+}
+
+/**
+ * The haggle-round graph chained from an agent-day OFFER: the agent's answer to the counter a player
+ * most often makes, prepared with the offer, so a counter on the card is answered at once. Null when
+ * the graph is unset, the offer does not haggle, or the run fails (the card then haggles by the rules).
+ */
+async function chainHaggle(c: AgentContext, opts: BrainOptions, offer: Offer, parentId: string): Promise<DecisionResult['haggle']> {
+  if (!opts.graphs?.configured('haggle-round')) return undefined;
+  const terms = offerTerms(offer, c.market.multiplier);
+  if (terms.side === 'none') return undefined;
+  const farm = c.farms.find((f) => f.farmId === offer.farmId);
+  const p = personalityFor(c.agent.kind, c.agent.entrant);
+  const opening = r2(terms.unit / 1000);
+  const memory = farm?.memory ?? { deals: 0, refusals: 0, hagglesWon: 0, hagglesLost: 0, misses: 0, sulking: false };
+  const input: HaggleInput = {
+    agent: { name: c.agent.name, kind: c.agent.kind, persona: cleanText(personaFor(c.agent.kind, c.agent.entrant), 400), concession: p.concession, pride: p.pride },
+    side: terms.side,
+    item: `${terms.qty} ${terms.grade ?? terms.tier ?? ''} ${offer.kind === 'buyout-offer' ? 'hens' : terms.tier ? 'bags of feed' : 'eggs'}`.replace(/\s+/g, ' ').trim(),
+    opening,
+    floor: r2(reserveFor(c.agent.kind, opening, terms.side, memory, p)),
+    ask: expectedAsk(opening, terms.side),
+    round: 0,
+    maxRounds: ECONOMY.haggle.maxRounds,
+    maxAskStretch: ECONOMY.haggle.maxAskStretch,
+    goodwill: { deals: memory.deals, refusals: memory.refusals, hagglesWon: memory.hagglesWon, hagglesLost: memory.hagglesLost },
+  };
+  const m = haggleMargin(input);
+  const marginOut = `margin ${m.margin}, stretch ${m.stretch}, goodwill ${m.goodwill}`;
+  const base = { ...traceBase(c), chainId: parentId };
+  const why = `chained from agent-day: ${offer.kind} to ${farm?.name ?? 'a farm'}, prepared for a counter at ${input.ask}`;
+  const call = await callGraph('haggle-round', input, opts, c.agent);
+  const out = call.ok ? clampHaggle(input, call.run.output) : null;
+  if (!call.ok || !out) {
+    await keep(
+      opts,
+      draft(base, {
+        graph: 'haggle-round',
+        path: 'rules',
+        why: `${why}; ${call.ok ? 'answer failed the clamp' : call.why}`,
+        steps: [{ node: 'margin', type: 'script', model: null, ms: 0, out: marginOut, usd: 0 }, ruleStep('the card haggles by the rules')],
+        input,
+        output: null,
+        summary: 'no plan: the card haggles by the rules',
+        tokens: { prompt: 0, completion: 0 },
+        usd: call.ok ? call.usd : 0,
+        ms: call.ok ? call.run.ms : 0,
+      }),
+    );
+    return undefined;
+  }
+  const id = newTraceId();
+  const path: { node: string; out: string; pick?: string }[] = [
+    { node: 'margin', out: marginOut },
+    { node: 'respond', out: out.response, pick: out.response },
+  ];
+  if (out.response === 'COUNTER') path.push({ node: 'counter', out: `${out.price.toFixed(2)}${out.line ? `: "${out.line}"` : ''}` });
+  path.push({ node: 'clamp', out: out.clamped.length ? `clamped ${out.clamped.join(', ')}` : 'within bounds' });
+  const plan = planFrom(input, out, id);
+  await keep(
+    opts,
+    draft(base, {
+      id,
+      graph: 'haggle-round',
+      path: 'graph',
+      why,
+      steps: graphSteps('haggle-round', path, call.run, call.usd),
+      input,
+      output: { response: out.response, price: out.price, line: out.line, concede: plan.concede },
+      summary: out.response === 'COUNTER' ? `COUNTER at ${out.price.toFixed(2)} (${Math.round(plan.concede * 100)}% of the way to its floor)` : out.response,
+      tokens: call.run.usage ?? { prompt: 0, completion: 0 },
+      usd: call.usd,
+      ms: call.run.ms,
+      requestId: call.run.requestId,
+    }),
+  );
+  return { farmId: offer.farmId, kind: offer.kind, plan };
+}
+
+/** One agent's decision: the rules on a routine day; else its graph, then a plain SERV call, then the rules. */
 export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSeen = {}): Promise<DecisionResult> {
   if (c.agent.struggling && c.day % 2 === 1) {
     await opts.budget.record('skipped');
     return { decision: emptyDecision('too broke to pay for a decision today', brokeLine(c.agent.kind)), brain: 'skipped', model: null, fallback: false };
   }
-  if (!opts.chain.configured) return ruleResult(c);
+  const graphOn = opts.graphs?.configured('agent-day') ?? false;
+  if (!opts.chain.configured && !graphOn) return ruleResult(c);
   const why = modelMoment(c, seen, { priceMove: opts.priceMove ?? PRICE_MOVE, gapDays: opts.gapDays ?? DECISION_GAP_DAYS });
   if (!why) return ruleResult(c);
-  const hard = hardDay(c);
-  const answer = await ask(c, opts, {
-    what: 'decision',
-    why,
-    tier: (p) => (hard && p.mainOnHardDays ? 'main' : 'cheap'),
-    messages: decisionMessages(c),
-    maxTokens: DECISION_MAX_TOKENS,
-    responseFormat: decisionFormat(),
-  });
+  let reason: string = why;
+  if (graphOn) {
+    const g = await decideByGraph(c, opts, seen, why);
+    if ('result' in g) return g.result;
+    reason = `${why}; ${g.why}`;
+  }
+  const t0 = Date.now();
+  const plain = await decidePlain(c, opts, why);
+  const ms = Date.now() - t0;
+  const res = plain.result;
+  const usd = plain.usd;
+  const id = await keep(
+    opts,
+    draft(traceBase(c), {
+      graph: 'agent-day',
+      path: plain.path,
+      why: plain.path === 'plain' ? reason : `${reason}; ${plain.why}`,
+      steps:
+        plain.path === 'plain'
+          ? [{ node: 'plain', type: 'agent', model: res.model, ms, out: `${decisionSummary(res.decision)}: "${res.decision.reason}"`, usd }]
+          : [ruleStep(`${decisionSummary(res.decision)}${res.decision.reason ? `: "${res.decision.reason}"` : ''}`)],
+      input: { day: c.day, multiplier: r2(c.market.multiplier), cash: Math.round(c.agent.cash), struggling: c.agent.struggling, crash: c.market.crash },
+      output: scrub({ reason: res.decision.reason, offers: res.decision.offers.map((o) => ({ kind: o.kind, farmId: o.farmId })), summary: decisionSummary(res.decision) }, farmNames(c)),
+      summary: decisionSummary(res.decision),
+      tokens: res.tokens ? { prompt: res.tokens.prompt, completion: res.tokens.completion } : { prompt: 0, completion: 0 },
+      usd,
+      ms,
+    }),
+  );
+  return { ...res, trace: id };
+}
+
+/** The plain SERV call (the old single-prompt decision), falling back to the rules. */
+async function decidePlain(c: AgentContext, opts: BrainOptions, why: string): Promise<{ result: DecisionResult; path: BrainPath; why: string; usd: number }> {
+  if (!opts.chain.configured) {
+    await opts.budget.record('fallbacks', 0, c.agent.id);
+    return { result: ruleResult(c, true), path: 'rules', why: 'no plain SERV key', usd: 0 };
+  }
+  const answer = await ask(c, opts, { what: 'decision', why, tier: 'cheap', messages: decisionMessages(c), maxTokens: DECISION_MAX_TOKENS, responseFormat: decisionFormat() });
   if (!answer) {
     await opts.budget.record('fallbacks', 0, c.agent.id);
-    return ruleResult(c, true);
+    return { result: ruleResult(c, true), path: 'rules', why: 'plain SERV unavailable, capped or out of time', usd: 0 };
   }
   const brain = answer.provider.name;
   if ('cached' in answer) {
     const again = typeof answer.cached === 'string' ? null : validateDecision(answer.cached, c);
-    if (again) return { decision: again, brain, model: answer.model, fallback: false };
-    return ruleResult(c, true);
+    if (again) return { result: { decision: again, brain, model: answer.model, fallback: false }, path: 'plain', why: 'same prompt today, reused', usd: 0 };
+    return { result: ruleResult(c, true), path: 'rules', why: 'cached answer no longer valid', usd: 0 };
   }
+  const usd = (answer.tokens.prompt * priceOf(opts.pricing, answer.model).input + answer.tokens.completion * priceOf(opts.pricing, answer.model).output) / 1e6;
   const decision = validateDecision(answer.content, c, (what) => opts.log(`[agents] ${c.agent.name}: dropped ${what}`));
   if (decision) {
     if (answer.key) opts.cache?.set(answer.key, decision, opts.budget.today());
-    return { decision, brain, model: answer.model, fallback: false, tokens: answer.tokens };
+    return { result: { decision, brain, model: answer.model, fallback: false, tokens: answer.tokens }, path: 'plain', why: '', usd };
   }
   opts.log(`[agents] ${c.agent.name}: model reply did not match the decision schema; using rules`);
   await opts.budget.record('fallbacks', 0, c.agent.id);
-  return { ...ruleResult(c, true), tokens: answer.tokens };
+  return { result: { ...ruleResult(c, true), tokens: answer.tokens }, path: 'rules', why: 'plain answer did not match the schema', usd };
 }
 
-/** The weekly reflection (the week's strategy): by a main model when the chain and the caps allow, else from the rule template. */
+/** The weekly reflection (the week's strategy): its graph, then a plain SERV call on the main model, then the rule template. */
 export async function reflect(c: AgentContext, week: WeekNumbers, opts: BrainOptions): Promise<ReflectionResult> {
   const rules = (fallback: boolean): ReflectionResult => ({ text: ruleReflection(c, week), brain: 'rules', model: null, fallback });
-  if (!opts.chain.configured) return rules(false);
+  const graphOn = opts.graphs?.configured('weekly-strategy') ?? false;
+  if (!opts.chain.configured && !graphOn) return rules(false);
+  const why = 'the week is up';
+  let reason = why;
+  if (graphOn) {
+    const input = weeklyInput(c, week);
+    const s = weekSummary(input);
+    const call = await callGraph('weekly-strategy', input, opts, c.agent);
+    const stored = call.ok ? storeNote(call.run.output) : null;
+    if (call.ok && stored) {
+      const path = [
+        { node: 'week_summary', out: `cash ${s.cashChange >= 0 ? '+' : ''}${s.cashChange} (${s.verdict}), deal rate ${s.dealRate}` },
+        { node: 'strategy', out: `"${cleanText(stored.note, 90)}"` },
+        { node: 'quality', out: stored.verdict, pick: stored.verdict },
+        { node: 'store_note', out: `${stored.note.length} chars` },
+      ];
+      const tokens = call.run.usage ?? { prompt: 0, completion: 0 };
+      await keep(
+        opts,
+        draft(traceBase(c), {
+          graph: 'weekly-strategy',
+          path: 'graph',
+          why,
+          steps: graphSteps('weekly-strategy', path, call.run, call.usd),
+          input,
+          output: { note: stored.note, verdict: stored.verdict },
+          summary: cleanText(stored.note, 100),
+          tokens,
+          usd: call.usd,
+          ms: call.run.ms,
+          requestId: call.run.requestId,
+        }),
+      );
+      return { text: stored.note, brain: 'graph', model: 'weekly-strategy', fallback: false, tokens: { provider: 'graph', model: 'weekly-strategy', tier: 'main', ...tokens } };
+    }
+    reason = `${why}; ${call.ok ? 'note failed store_note' : call.why}`;
+  }
+  const t0 = Date.now();
+  const result = await reflectPlain(c, week, opts, rules);
+  const ms = Date.now() - t0;
+  const usd = result.tokens ? (result.tokens.prompt * priceOf(opts.pricing, result.tokens.model).input + result.tokens.completion * priceOf(opts.pricing, result.tokens.model).output) / 1e6 : 0;
+  await keep(
+    opts,
+    draft(traceBase(c), {
+      graph: 'weekly-strategy',
+      path: result.brain === 'rules' ? 'rules' : 'plain',
+      why: reason,
+      steps: result.brain === 'rules' ? [ruleStep('the weekly template')] : [{ node: 'plain', type: 'agent', model: result.model, ms, out: `"${cleanText(result.text, 90)}"`, usd }],
+      input: { week },
+      output: { note: result.text },
+      summary: cleanText(result.text, 100),
+      tokens: result.tokens ? { prompt: result.tokens.prompt, completion: result.tokens.completion } : { prompt: 0, completion: 0 },
+      usd,
+      ms,
+    }),
+  );
+  return result;
+}
+
+async function reflectPlain(c: AgentContext, week: WeekNumbers, opts: BrainOptions, rules: (fallback: boolean) => ReflectionResult): Promise<ReflectionResult> {
+  if (!opts.chain.configured) return rules(true);
   const answer = await ask(c, opts, {
     what: 'reflection',
     why: 'weekly strategy',
-    tier: () => 'main',
+    tier: 'main',
     messages: [
       { role: 'system', content: REFLECT_SYSTEM(c) },
       { role: 'user', content: JSON.stringify({ week, cash: c.agent.cash, lastReflection: c.agent.reflection, reasons: c.agent.reasons, trend: c.market.trend }) },
@@ -497,26 +824,93 @@ export async function reflect(c: AgentContext, week: WeekNumbers, opts: BrainOpt
   return { ...rules(true), tokens: answer.tokens };
 }
 
-/** The daily AI spend line: calls and estimated USD per provider today, against the shared cap. */
-export async function spendLine(budget: InferenceBudget): Promise<string> {
-  const u = await budget.providerUsage();
-  const part = (n: ProviderName): string => `${n} ${u[n].calls} calls${u[n].failures ? ` (${u[n].failures} failed)` : ''} ${u[n].spendUsd.toFixed(4)} USD`;
-  return `[ai] today: ${part('nearai')}, ${part('serv')}; cap ${budget.capUsd.toFixed(2)} USD`;
+export interface EntryVerdict {
+  enter: boolean;
+  /** The entrant registry key picked (one of the free ones). */
+  entrant: string | null;
+  trace: string;
 }
 
 /**
- * The agents' mode: the provider whose answer is the latest within MODE_WINDOW_DAYS in-game days (rows
- * of each agent's latest model answer: provider and day), unless it has been refused since (a bad key or no credits) or the
- * shared cap is spent today; else the rules.
+ * rival-entry through its graph, when a new AI farm could enter today (the rule's own conditions
+ * hold and the floor is met): ENTER or WAIT, and which entrant. Null when the graph is unset or the
+ * run fails: the rule's coin flip decides then.
  */
-export function aiModeOf(answers: readonly Record<string, unknown>[], today: number, chain: ProviderChain, capReached: boolean): AiMode {
+export async function entryVerdict(input: EntryInput, opts: BrainOptions): Promise<EntryVerdict | null> {
+  if (!opts.graphs?.configured('rival-entry')) return null;
+  const s = entrySignals(input);
+  const signalsOut = `shortage ${s.shortage ? 'yes' : 'no'}, bust ${s.bust ? 'yes' : 'no'}, room ${s.room}, players ${input.signals.players}`;
+  const base: TraceBase = { agentId: null, agentName: 'Yolk Street', agentKind: null, day: input.day };
+  const why = s.shortage ? 'eggs ran short' : 'a rival went bust';
+  const call = await callGraph('rival-entry', input, opts, { id: 'street', name: 'Yolk Street' });
+  const parsed = call.ok ? entryOutputSchema.safeParse(call.run.output) : null;
+  if (!call.ok || !parsed?.success) {
+    await keep(
+      opts,
+      draft(base, {
+        graph: 'rival-entry',
+        path: 'rules',
+        why: `${why}; ${call.ok ? 'answer did not match' : call.why}`,
+        steps: [{ node: 'signals', type: 'script', model: null, ms: 0, out: signalsOut, usd: 0 }, ruleStep('the entry chance decides')],
+        input,
+        output: null,
+        summary: 'the rule decides (a coin flip)',
+        tokens: { prompt: 0, completion: 0 },
+        usd: call.ok ? call.usd : 0,
+        ms: call.ok ? call.run.ms : 0,
+      }),
+    );
+    return null;
+  }
+  const out = parsed.data;
+  const enter = out.decision === 'ENTER' && s.room > 0;
+  const picked = enter ? (input.entrants.find((e) => e.key === out.entrant) ?? pickEntrant(input)) : null;
+  const path: { node: string; out: string; pick?: string }[] = [
+    { node: 'signals', out: signalsOut },
+    { node: 'enter', out: out.decision, pick: out.decision },
+  ];
+  if (out.decision === 'ENTER') path.push({ node: 'pick_entrant', out: picked ? `${picked.name}: ${picked.hens} hens, ${picked.cash} coins` : 'no free entrant' });
+  const id = await keep(
+    opts,
+    draft(base, {
+      graph: 'rival-entry',
+      path: 'graph',
+      why,
+      steps: graphSteps('rival-entry', path, call.run, call.usd),
+      input,
+      output: { decision: out.decision, entrant: picked?.key ?? null, name: picked?.name ?? null },
+      summary: enter && picked ? `ENTER: ${picked.name}` : 'WAIT',
+      tokens: call.run.usage ?? { prompt: 0, completion: 0 },
+      usd: call.usd,
+      ms: call.run.ms,
+      requestId: call.run.requestId,
+    }),
+  );
+  return { enter: enter && picked !== null, entrant: picked?.key ?? null, trace: id };
+}
+
+/** The daily AI spend line: graph runs and plain SERV calls today, against the shared cap. */
+export async function spendLine(budget: InferenceBudget): Promise<string> {
+  const u = await budget.providerUsage();
+  const part = (n: SpendSource, label: string): string => `${label} ${u[n].calls} ${n === 'graph' ? 'runs' : 'calls'}${u[n].failures ? ` (${u[n].failures} failed)` : ''} ${u[n].spendUsd.toFixed(4)} USD`;
+  return `[ai] today: ${part('graph', 'graphs')}, ${part('serv', 'plain SERV')}; cap ${budget.capUsd.toFixed(2)} USD`;
+}
+
+/**
+ * The agents' mode: the source whose answer is the latest within MODE_WINDOW_DAYS in-game days (rows
+ * of each agent's latest model answer: source and day), unless it has been refused since (a bad key,
+ * a missing graph or no credits) or the shared cap is spent today; else the rules.
+ */
+export function aiModeOf(answers: readonly Record<string, unknown>[], today: number, chain: ProviderChain, capReached: boolean, graphs?: GraphClient): AiMode {
   if (capReached) return 'rules';
-  let best: { provider: ProviderName; day: number } | null = null;
+  let best: { provider: 'graph' | 'serv'; day: number } | null = null;
   for (const a of answers) {
     const provider = a.provider;
-    if ((provider !== 'nearai' && provider !== 'serv') || a.day === null || a.day === undefined) continue;
+    if ((provider !== 'graph' && provider !== 'serv') || a.day === null || a.day === undefined) continue;
     const day = num(a.day);
-    if (day < today - MODE_WINDOW_DAYS || !chain.usable(provider)) continue;
+    if (day < today - MODE_WINDOW_DAYS) continue;
+    if (provider === 'serv' && !chain.usable('serv')) continue;
+    if (provider === 'graph' && !graphs?.usable('agent-day') && !graphs?.usable('weekly-strategy')) continue;
     if (!best || day > best.day) best = { provider, day };
   }
   return best?.provider ?? 'rules';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ECONOMY } from '@coys/shared';
 import { ProviderChain } from '../src/ai/chain';
-import { NearAiClient } from '../src/ai/nearai';
+import { ServClient } from '../src/ai/serv';
 import { AGENT_DAILY_CALLS, DECISION_MAX_TOKENS, InferenceBudget, SYSTEM, decide, decisionFormat, decisionMessages, promptTokens, reflect, reserveUsd } from '../src/agents/brain';
 import { CAST, reserveFor } from '../src/agents/cast';
 import { cleanText, decisionJsonSchema, emptyDecision, parseDecision, validateDecision, type AgentContext, type WeekNumbers } from '../src/agents/decision';
@@ -231,8 +231,9 @@ describe('weekly reflections', () => {
     await migrate(db);
     const bodies: Record<string, unknown>[] = [];
     let reply = 'A hard week: too many hens into a glut. Next week I hold back and keep cash for feed.';
-    const client = new NearAiClient({
+    const client = new ServClient({
       apiKey: 'k',
+      minGapMs: 0,
       model: 'main',
       cheapModel: 'cheap',
       fetchImpl: (async (_url: string, init: RequestInit) => {
@@ -241,7 +242,7 @@ describe('weekly reflections', () => {
       }) as typeof fetch,
     });
     const opts = { chain: new ProviderChain([client]), budget: new InferenceBudget(db, 1), pricing: new Map(), log: () => undefined };
-    expect(await reflect(ctx('upstart'), week, opts)).toMatchObject({ brain: 'nearai', model: 'main', text: reply });
+    expect(await reflect(ctx('upstart'), week, opts)).toMatchObject({ brain: 'serv', model: 'main', text: reply });
     expect(bodies[0]?.model).toBe('main');
     expect(bodies[0]?.response_format).toBeUndefined();
     reply = '  ';
@@ -275,8 +276,9 @@ describe('haggling', () => {
 describe('model decisions', () => {
   const okDecision = { ...emptyDecision('ok', 'Buying a few whites.'), buyOrders: [{ grade: 'white', qty: 5, priceShare: 0.9 }] };
   const clientReturning = (content: string, calls: { body: Record<string, unknown> }[]) =>
-    new NearAiClient({
+    new ServClient({
       apiKey: 'k',
+      minGapMs: 0,
       model: 'main',
       cheapModel: 'cheap',
       fetchImpl: (async (_url: string, init: RequestInit) => {
@@ -284,7 +286,7 @@ describe('model decisions', () => {
         return new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 1000, completion_tokens: 200 } }));
       }) as typeof fetch,
     });
-  const brainOpts = async (client: NearAiClient, capUsd = 1, agentCap: { calls?: number; usd?: number } = {}) => {
+  const brainOpts = async (client: ServClient, capUsd = 1, agentCap: { calls?: number; usd?: number } = {}) => {
     const db = await openDb('memory://');
     await migrate(db);
     return {
@@ -302,7 +304,7 @@ describe('model decisions', () => {
     const calls: { body: Record<string, unknown> }[] = [];
     const { db, opts } = await brainOpts(clientReturning(JSON.stringify(okDecision), calls));
     const r = await decide(ctx('bakery'), opts);
-    expect(r).toMatchObject({ brain: 'nearai', model: 'cheap', fallback: false });
+    expect(r).toMatchObject({ brain: 'serv', model: 'cheap', fallback: false });
     expect(r.decision.reason).toBe('Buying a few whites.');
     expect(r.decision.buyOrders).toHaveLength(1);
     expect(calls[0]?.body.response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'decision', strict: true } });
@@ -328,7 +330,8 @@ describe('model decisions', () => {
     const calls: { body: Record<string, unknown> }[] = [];
     // the cap fits exactly one call's reserve (the prompt with its margin and a full reply); the agent's own cap is set wide
     const c = ctx('bakery');
-    const reserve = reserveUsd({ input: 1, output: 5 }, promptTokens(decisionMessages(c), decisionFormat(), 0), DECISION_MAX_TOKENS);
+    // SERV bills about 200 prompt tokens of its own on every call
+    const reserve = reserveUsd({ input: 1, output: 5 }, promptTokens(decisionMessages(c), decisionFormat(), 200), DECISION_MAX_TOKENS);
     const { db, opts } = await brainOpts(clientReturning(JSON.stringify(okDecision), calls), reserve, { usd: 1 });
     await decide(ctx('bakery'), opts);
     await decide(ctx('bakery'), opts);
@@ -338,26 +341,26 @@ describe('model decisions', () => {
     await db.close();
   });
 
-  it('a struggling agent thinks only every other day; the days it thinks are hard days, on the main model', async () => {
+  it('a struggling agent thinks only every other day; the days it thinks are hard days, still on the cheap model', async () => {
     const calls: { body: Record<string, unknown> }[] = [];
     const { db, opts } = await brainOpts(clientReturning(JSON.stringify(okDecision), calls));
     const poor = (day: number) => ctx('bakery', { day, agent: { ...ctx('bakery').agent, cash: 10, struggling: true } });
     const skipped = await decide(poor(5), opts);
     expect(skipped.brain).toBe('skipped');
     expect(skipped.decision.reason).toMatch(/ovens/i);
-    expect((await decide(poor(6), opts)).model).toBe('main');
-    expect(calls[0]?.body.model).toBe('main');
+    expect((await decide(poor(6), opts)).model).toBe('cheap');
+    expect(calls[0]?.body.model).toBe('cheap');
     await db.close();
   });
 
-  it('a crash or glut day goes to the main model', async () => {
+  it('a crash or glut day is a model day, on the cheap model (the main one costs about eight times as much)', async () => {
     const calls: { body: Record<string, unknown> }[] = [];
     const { db, opts } = await brainOpts(clientReturning(JSON.stringify(okDecision), calls));
     const crash = ctx('bakery', { market: { ...ctx('bakery').market, multiplier: 0.7, crash: true } });
     const glut = ctx('bakery', { market: { ...ctx('bakery').market, supplyYesterday: 400 } });
-    expect((await decide(crash, opts)).model).toBe('main');
-    expect((await decide(glut, opts)).model).toBe('main');
-    expect(calls.map((c) => c.body.model)).toEqual(['main', 'main']);
+    expect((await decide(crash, opts)).model).toBe('cheap');
+    expect((await decide(glut, opts)).model).toBe('cheap');
+    expect(calls.map((c) => c.body.model)).toEqual(['cheap', 'cheap']);
     await db.close();
   });
 
@@ -367,7 +370,7 @@ describe('model decisions', () => {
     for (let i = 0; i < 3; i++) await decide(ctx('bakery'), opts);
     const other = await decide({ ...ctx('trader'), agent: { ...ctx('trader').agent, id: 'a2' } }, opts);
     expect(calls).toHaveLength(3);
-    expect(other.brain).toBe('nearai');
+    expect(other.brain).toBe('serv');
     expect(await opts.budget.agentUsage('a1')).toMatchObject({ calls: 2, fallbacks: 1 });
     expect((await opts.budget.usage()).fallbacks).toBe(1);
     // the spend cap: a reserve bigger than the agent's daily USD is refused at once

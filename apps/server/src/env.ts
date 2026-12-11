@@ -1,7 +1,7 @@
 // Reads configuration from the environment. Variable names only are ever logged, never values.
 import { randomBytes } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
-import { ECONOMY, LEAGUE_DEFAULTS, type LeagueConfig } from '@coys/shared';
+import { ECONOMY, GRAPHS, GRAPH_NAMES, LEAGUE_DEFAULTS, type GraphName, type LeagueConfig } from '@coys/shared';
 import { AGENT_DAILY_CALLS, DECISION_GAP_DAYS, PRICE_MOVE } from './agents/brain';
 import { CLOSE_BUDGET_MS } from './ai/chain';
 import { SERV_REASONING_EFFORTS, type ServReasoningEffort } from './ai/serv';
@@ -144,20 +144,16 @@ export function settleEveryDays(raw: string | undefined): number {
 }
 
 export interface InferenceConfig {
-  /** LLM_DAILY_CAP_USD (default 1.50): every provider and agent together, per UTC day. NEARAI_DAILY_SPEND_CAP_USD is its old name, still read when it is unset. */
+  /** LLM_DAILY_CAP_USD (default 1.50): graph runs and plain SERV calls of every agent together, per UTC day. */
   capUsd: number;
-  /** Which name the cap came from, for the boot log. */
-  capFrom: 'LLM_DAILY_CAP_USD' | 'NEARAI_DAILY_SPEND_CAP_USD' | 'default';
+  /** Where the cap came from, for the boot log. */
+  capFrom: 'LLM_DAILY_CAP_USD' | 'default';
   /**
    * LLM_AGENT_DAILY_CAP_USD (default a quarter of the shared cap) and LLM_AGENT_DAILY_CALLS (default
-   * AGENT_DAILY_CALLS, failed calls included): one agent, per UTC day. The NEARAI_AGENT_DAILY_ names
-   * are still read when these are unset.
+   * AGENT_DAILY_CALLS, failed calls included): one agent, per UTC day.
    */
   agentCap: { usd: number; calls: number };
-  /** NEARAI_MAIN_PRICE and NEARAI_CHEAP_PRICE as "input,output" USD per million tokens; absent ones come from /v1/models or the assumed prices. */
-  mainPrice: { input: number; output: number } | null;
-  cheapPrice: { input: number; output: number } | null;
-  /** SERV_MAIN_PRICE and SERV_CHEAP_PRICE, the same way; absent ones are SERV's published prices. */
+  /** SERV_MAIN_PRICE and SERV_CHEAP_PRICE as "input,output" USD per million tokens; absent ones are SERV's published prices. */
   servMainPrice: { input: number; output: number } | null;
   servCheapPrice: { input: number; output: number } | null;
   /** LLM_PRICE_MOVE (default 0.15): a model decision is due once the multiplier moved this share since the agent's last one. */
@@ -168,7 +164,14 @@ export interface InferenceConfig {
   closeBudgetMs: number;
   /** SERV_REASONING_EFFORT (default none). */
   servReasoningEffort: ServReasoningEffort;
+  /** The graphs' gr_ ids (GRAPH_AGENT_DAY_ID, GRAPH_HAGGLE_ID, GRAPH_WEEKLY_ID, GRAPH_RIVAL_ENTRY_ID); a graph is used only when its id is set. Never logged. */
+  graphIds: Partial<Record<GraphName, string>>;
+  /** GRAPH_JEV_PRICE: Jev's price, "input,output" USD per million tokens, when the console shows it; else assumed. */
+  jevPrice: { input: number; output: number } | null;
 }
+
+/** The env key of each graph's gr_ id. */
+export const GRAPH_ENV: Readonly<Record<GraphName, string>> = Object.fromEntries(GRAPH_NAMES.map((n) => [n, GRAPHS[n].envKey])) as Record<GraphName, string>;
 
 /** The shared daily cap on model spend, every provider together, by default (USD). */
 export const DEFAULT_DAILY_CAP_USD = 1.5;
@@ -187,18 +190,11 @@ const price = (name: string, raw: string | undefined): { input: number; output: 
   return { input, output };
 };
 
-/** The new name if it is set, else the old one (a deprecated alias). */
-const either = (env: NodeJS.ProcessEnv, name: string, old: string): { name: string; raw: string | undefined } =>
-  env[name] !== undefined && env[name] !== '' ? { name, raw: env[name] } : { name: old, raw: env[old] };
-
-/** The model spend caps (shared by every provider), prices and pacing. */
+/** The model spend caps (graph runs and plain SERV calls together), prices, pacing and the graphs' ids. */
 export function readInferenceConfig(env: NodeJS.ProcessEnv): InferenceConfig {
-  const cap = either(env, 'LLM_DAILY_CAP_USD', 'NEARAI_DAILY_SPEND_CAP_USD');
-  const capUsd = nonNegative(cap.name, cap.raw, DEFAULT_DAILY_CAP_USD);
-  const callsVar = either(env, 'LLM_AGENT_DAILY_CALLS', 'NEARAI_AGENT_DAILY_CALLS');
-  const calls = nonNegative(callsVar.name, callsVar.raw, AGENT_DAILY_CALLS);
-  if (!Number.isInteger(calls)) throw new Error(`${callsVar.name} must be a whole number`);
-  const agentUsd = either(env, 'LLM_AGENT_DAILY_CAP_USD', 'NEARAI_AGENT_DAILY_CAP_USD');
+  const capUsd = nonNegative('LLM_DAILY_CAP_USD', env.LLM_DAILY_CAP_USD, DEFAULT_DAILY_CAP_USD);
+  const calls = nonNegative('LLM_AGENT_DAILY_CALLS', env.LLM_AGENT_DAILY_CALLS, AGENT_DAILY_CALLS);
+  if (!Number.isInteger(calls)) throw new Error('LLM_AGENT_DAILY_CALLS must be a whole number');
   const priceMove = nonNegative('LLM_PRICE_MOVE', env.LLM_PRICE_MOVE, PRICE_MOVE);
   const gapDays = nonNegative('LLM_DECISION_GAP_DAYS', env.LLM_DECISION_GAP_DAYS, DECISION_GAP_DAYS);
   if (!Number.isInteger(gapDays)) throw new Error('LLM_DECISION_GAP_DAYS must be a whole number');
@@ -207,16 +203,16 @@ export function readInferenceConfig(env: NodeJS.ProcessEnv): InferenceConfig {
   if (!(SERV_REASONING_EFFORTS as readonly string[]).includes(effort)) throw new Error(`SERV_REASONING_EFFORT must be one of ${SERV_REASONING_EFFORTS.join(', ')}`);
   return {
     capUsd,
-    capFrom: cap.raw === undefined || cap.raw === '' ? 'default' : (cap.name as InferenceConfig['capFrom']),
-    agentCap: { usd: nonNegative(agentUsd.name, agentUsd.raw, capUsd / 4), calls },
-    mainPrice: price('NEARAI_MAIN_PRICE', env.NEARAI_MAIN_PRICE),
-    cheapPrice: price('NEARAI_CHEAP_PRICE', env.NEARAI_CHEAP_PRICE),
+    capFrom: env.LLM_DAILY_CAP_USD ? 'LLM_DAILY_CAP_USD' : 'default',
+    agentCap: { usd: nonNegative('LLM_AGENT_DAILY_CAP_USD', env.LLM_AGENT_DAILY_CAP_USD, capUsd / 4), calls },
     servMainPrice: price('SERV_MAIN_PRICE', env.SERV_MAIN_PRICE),
     servCheapPrice: price('SERV_CHEAP_PRICE', env.SERV_CHEAP_PRICE),
     priceMove,
     gapDays,
     closeBudgetMs: Math.round(closeSeconds * 1000),
     servReasoningEffort: effort as ServReasoningEffort,
+    graphIds: Object.fromEntries(GRAPH_NAMES.flatMap((n) => (env[GRAPH_ENV[n]]?.trim() ? [[n, env[GRAPH_ENV[n]]?.trim()]] : []))) as Partial<Record<GraphName, string>>,
+    jevPrice: price('GRAPH_JEV_PRICE', env.GRAPH_JEV_PRICE),
   };
 }
 
@@ -243,15 +239,6 @@ export const ENV_NAMES = [
   'CHAIN_MINT_NEAR',
   'CHAIN_MIN_BALANCE_NEAR',
   'AGENT_ACCOUNT_FUNDING_NEAR',
-  'NEARAI_API_KEY',
-  'NEARAI_BASE_URL',
-  'NEARAI_MODEL',
-  'NEARAI_CHEAP_MODEL',
-  'NEARAI_DAILY_SPEND_CAP_USD',
-  'NEARAI_AGENT_DAILY_CAP_USD',
-  'NEARAI_AGENT_DAILY_CALLS',
-  'NEARAI_MAIN_PRICE',
-  'NEARAI_CHEAP_PRICE',
   'SERV_API_KEY',
   'SERV_BASE_URL',
   'SERV_MODEL',
@@ -265,6 +252,11 @@ export const ENV_NAMES = [
   'LLM_PRICE_MOVE',
   'LLM_DECISION_GAP_DAYS',
   'LLM_CLOSE_BUDGET_SECONDS',
+  'GRAPH_AGENT_DAY_ID',
+  'GRAPH_HAGGLE_ID',
+  'GRAPH_WEEKLY_ID',
+  'GRAPH_RIVAL_ENTRY_ID',
+  'GRAPH_JEV_PRICE',
 ] as const;
 
 /** One line per variable: present or missing. Never prints a value. */
