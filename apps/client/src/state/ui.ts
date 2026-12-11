@@ -22,6 +22,7 @@ export type ModalState =
   | { kind: 'card'; cardId: string }
   | { kind: 'reveal'; ticketId: string; number: number; grade: FeatherGrade; milestone: TicketMilestone; txHash: string | null; day: number }
   | { kind: 'feathers' }
+  | { kind: 'brain' }
   | { kind: 'minting'; ticketId: string; attempt: number }
   | { kind: 'settings' }
   | { kind: 'guide' }

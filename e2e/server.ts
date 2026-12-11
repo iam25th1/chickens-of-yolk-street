@@ -16,6 +16,8 @@ import { createSessionSigner } from '../apps/server/src/auth/session';
 import { NoopChain, type ChainWriter, type MintResult } from '../apps/server/src/chain/chain';
 import { openDb } from '../apps/server/src/db/db';
 import { grantBadge } from '../apps/server/src/game/badges';
+import { DbTraceSink } from '../apps/server/src/game/graph-runs';
+import { brainFixture } from './brain-fixture';
 import { Game } from '../apps/server/src/game/game';
 import { createGameServer } from '../apps/server/src/net/server';
 
@@ -68,6 +70,8 @@ export interface TestServer {
   ticketWon(name: string): Promise<void>;
   /** The named farm's eggs in the crate and its coins (milli), as the server holds them. */
   farmNow(name: string): Promise<{ crate: number; cashMilli: number; guest: boolean }>;
+  /** Stores a day's worth of agent decision traces (graph, chained, plain, rules, weekly, entry), as the graph router would. */
+  brainRuns(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -257,6 +261,12 @@ export async function startTestServer(): Promise<TestServer> {
           msg: { t: 'event', event: { kind: 'milestoneRoll', milestone: 'full-coop', won: true, ticketId, next: 'eggs-sold', left: ECONOMY.feathers.maxSupply - 1, roll: 0.01, odds: ECONOMY.feathers.odds } },
         });
       });
+    },
+    async brainRuns() {
+      // a millisecond apart, newest last: the bakery's chained decision comes first in the feed
+      let tick = 0;
+      const sink = new DbTraceSink(db, () => now() + tick++);
+      for (const d of brainFixture(game.getClock().day).reverse()) await sink.record(d);
     },
     async close() {
       clearInterval(timer);

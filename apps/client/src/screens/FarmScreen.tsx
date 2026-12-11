@@ -32,6 +32,7 @@ import { Modal } from '../ui/Modal';
 import { SettingsBody, ShopPanel } from '../ui/Panels';
 import { Spotlight, TOUR, TourBox } from '../ui/Tour';
 import { RevealPanel, type RevealState } from '../ui/Feathers';
+import { AgentBrain } from '../ui/AgentBrain';
 import { FeatherMint } from '../ui/FeatherMint';
 import { MintMoment } from '../ui/MintMoment';
 import { HenPanel, MachinePanel, SellPanel } from '../ui/WorldPanels';
@@ -507,7 +508,7 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
         hidden={modal !== null || touring}
         onOpen={(t) => openModal(modalFor(t.kind === 'machine' ? { kind: 'machine', unlock: t.unlock } : t.kind === 'coop' ? { kind: 'coop', coopId: t.coopId } : t))}
       />
-      <ToastArea farm={farm} rect={z.toasts} offline={status === 'offline'} covered={modal?.kind === 'market' || modal?.kind === 'profile'} />
+      <ToastArea farm={farm} rect={z.toasts} offline={status === 'offline'} covered={modal?.kind === 'market' || modal?.kind === 'profile' || modal?.kind === 'brain'} />
       <Tracker farm={farm} rect={z.tracker} send={send} />
       {!touring && !(v.portrait && modal) && <LookAround rect={z.world} farmId={farm.farmId} onHome={() => scene.current?.goHome()} onLook={(p) => scene.current?.lookAt(p)} />}
       {touring && <TourBox ctx={ctx} send={send} />}
@@ -558,7 +559,7 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
         />
       )}
       {modal?.kind === 'market' && (
-        <MarketPage farm={farm} market={market} send={send} tab={modal.tab} onTab={(tab) => ui.set({ modal: { kind: 'market', tab } })} onClose={closeModal} />
+        <MarketPage farm={farm} market={market} send={send} tab={modal.tab} onTab={(tab) => ui.set({ modal: { kind: 'market', tab } })} onBrain={() => openModal({ kind: 'brain' })} onClose={closeModal} />
       )}
       {modal?.kind === 'card' && card && (
         <CardOverlay
@@ -592,7 +593,8 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
           onClose={closeModal}
         />
       )}
-      {modal?.kind === 'guide' && <HowToPlay onClose={closeModal} />}
+      {modal?.kind === 'guide' && <HowToPlay onClose={closeModal} onBrain={() => openModal({ kind: 'brain' })} />}
+      {modal?.kind === 'brain' && <AgentBrain onClose={closeModal} closeLabel="BACK TO THE FARM" />}
       {modal?.kind === 'name' && farm && <NameFarm farm={farm} mode={modal.mode} send={send} onClose={closeModal} />}
       {touring && <Spotlight ctx={ctx} />}
       <FxLayer />
