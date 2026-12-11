@@ -1,0 +1,125 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "day": {
+      "type": "integer",
+      "description": "In-game day for the entry check."
+    },
+    "signals": {
+      "type": "object",
+      "description": "Current market and farm signals.",
+      "additionalProperties": false,
+      "properties": {
+        "supplyOverDemand": {
+          "type": "array",
+          "description": "Supply-to-demand ratios for closed days, oldest first; below 1 means undersupply.",
+          "items": {
+            "type": "number"
+          }
+        },
+        "scarceDaysNeeded": {
+          "type": "integer",
+          "description": "Number of consecutive closed days to check for shortage."
+        },
+        "recentBust": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Name of a recently busted rival, or null if none."
+        },
+        "aiFarmsOpen": {
+          "type": "integer",
+          "description": "Count of open AI farms."
+        },
+        "pending": {
+          "type": "integer",
+          "description": "Count of busted base rivals about to reopen."
+        },
+        "cap": {
+          "type": "integer",
+          "description": "Maximum number of AI farms."
+        },
+        "players": {
+          "type": "integer",
+          "description": "Count of open player farms."
+        },
+        "minAiFarms": {
+          "type": "integer",
+          "description": "AI farm offset used in the crowding test."
+        }
+      },
+      "required": [
+        "supplyOverDemand",
+        "scarceDaysNeeded",
+        "recentBust",
+        "aiFarmsOpen",
+        "pending",
+        "cap",
+        "players",
+        "minAiFarms"
+      ]
+    },
+    "entrants": {
+      "type": "array",
+      "description": "Ordered configured AI farm candidates, each identified by its key.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Configured farm identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Configured farm name."
+          },
+          "persona": {
+            "type": "string",
+            "description": "Configured farm persona."
+          },
+          "cash": {
+            "type": "number",
+            "description": "Configured starting cash."
+          },
+          "hens": {
+            "type": "integer",
+            "description": "Configured starting hen count."
+          },
+          "feedKg": {
+            "type": "number",
+            "description": "Configured starting feed in kilograms."
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "persona",
+          "cash",
+          "hens",
+          "feedKg"
+        ]
+      }
+    },
+    "taken": {
+      "type": "array",
+      "description": "Farm names already in use.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "description": "Whole-number seed for the candidate index."
+    }
+  },
+  "required": [
+    "day",
+    "signals",
+    "entrants",
+    "taken",
+    "seed"
+  ]
+}

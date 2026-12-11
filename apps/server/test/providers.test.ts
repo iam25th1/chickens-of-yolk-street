@@ -117,8 +117,9 @@ describe('the plain SERV call', () => {
     expect(r.decision).toEqual(ruleDecision(bakery()));
     expect(s.opts.chain.status()).toMatchObject({ serv: { state: 'paused', lastStatus: 503, retryInS: 120 } });
     expect((await s.opts.budget.usage()).fallbacks).toBe(1);
-    // the next decision makes no request: rules
-    expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: true });
+    // the next decision makes no request and writes no trace: held on the rules (no model path is open)
+    expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: false });
+    expect((await s.opts.budget.usage()).skipped).toBe(1);
     expect(s.serv).toHaveLength(1);
     await s.db.close();
   });
@@ -288,7 +289,8 @@ describe('cost control', () => {
     // the second waits its second's gap and still has 5.5 s; the third would have 4.5 s, under the least a call needs (5 s)
     expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'serv' });
     expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: true });
-    expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: true });
+    // once under the least a call needs before it starts, the rest are held: no call, no trace
+    expect(await decide(bakery(), s.opts)).toMatchObject({ brain: 'rules', fallback: false });
     s.opts.chain.endClose();
     expect(s.serv).toHaveLength(2);
     expect(s.logs.filter((l) => /model time \(7 s\) is spent/.test(l))).toHaveLength(1);

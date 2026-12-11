@@ -28,7 +28,7 @@ Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs 
 
 | Graph | Runs when | Nodes (script / decision / agent) | Agent models |
 |---|---|---|---|
-| **agent-day** | something meaningful changed since the agent's last model decision: its first look, the market's balance, its cash or stock, a 15% price move (at most once in 3 in-game days; the same check runs in code first, so an ordinary day makes no call) | 6 (3 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
+| **agent-day** | something meaningful changed since the agent's last model decision: its first look, the market's balance, its cash or stock, a 15% price move (at most once in 3 in-game days; the same check runs in code first, so an ordinary day makes no call) | 7 (4 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
 | **haggle-round** | a player's real counter on an agent's card that code cannot settle alone (code accepts an ask on the agent's side of its floor and walks from an insult) | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
 | **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-5.4-mini` writes the note, `gpt-6-luna` checks it |
 | **rival-entry** | when a new AI farm could open (eggs short, or a rival bust, and room under the cap) | 3 (2 / 1 / 0) | none: two scripts and one Jev decision |
@@ -37,8 +37,8 @@ Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs 
 flowchart LR
   close(["day close"]) --> day
   subgraph day["agent-day"]
-    a1["read snapshot<br/>script"]:::script --> a2["skip check<br/>script"]:::script --> a3{"market regime<br/>Jev"}:::decision --> a4{"pick move<br/>Jev"}:::decision --> a5("fill numbers<br/>gpt-6-luna"):::agent --> a6["check action<br/>script"]:::script
-    a4 -->|HOLD| a6
+    a1["read snapshot<br/>script"]:::script --> a2["skip check<br/>script"]:::script --> a3{"market regime<br/>Jev"}:::decision --> a4{"pick move<br/>Jev"}:::decision --> a7["route move<br/>script"]:::script --> a5("fill numbers<br/>gpt-6-luna"):::agent --> a6["check action<br/>script"]:::script
+    a7 -->|HOLD| a6
     a2 -->|skip| a6
   end
   subgraph hag["haggle-round"]
@@ -76,18 +76,21 @@ flowchart LR
 
 **Rebuild a graph** (console.openserv.ai, Graphs, New graph): paste `docs/graphs/<name>-graph-prompt.txt` as the system prompt, paste `docs/graphs/<name>.output.schema.json` as the Custom output schema, leave the agent model at `gpt-6-luna`, Generate, then check each step's type against its node table below and pin `gpt-5.4-mini` (effort low) on weekly-strategy's STRATEGY NOTE. Copy the `gr_` id into the env key named in the table's heading. Full steps: [docs/graphs/README.md](docs/graphs/README.md).
 
+<!-- graph-tables:start (written by npm run graph-docs) -->
+
 ### AGENT DAY (`agent-day`, env `GRAPH_AGENT_DAY_ID`)
 
-One agent's move for the coming day, on the days that matter. 6 nodes: 3 script, 2 decision, 1 agent.
+One agent's move for the coming day, on the days that matter. 7 nodes: 4 script, 2 decision, 1 agent.
 
 | Step | Node | Type | Model | What it does | Why this type |
 | --- | --- | --- | --- | --- | --- |
 | 1 | READ SNAPSHOT (`read_snapshot`) | Script | none (code) | Checks the market snapshot and works out the price ratio, the stock and coin buffers, feed days, the moves this role may make and the bounds of each. | Arithmetic and validation: exact, free and testable in code. |
-| 2 | SKIP CHECK (`skip_check`) | Script | none (code) | When nothing meaningful changed or nothing can be done, answers HOLD with no model call. | A fixed rule, not a judgement: no model needed. |
+| 2 | SKIP CHECK (`skip_check`) | Script | none (code) | Compares today's market balance, cash, stock and price with the agent's last model decision; when nothing meaningful changed or nothing can be done, answers HOLD with no model call. The game runs this same check before any call. | A fixed rule, not a judgement: no model needed. |
 | 3 | MARKET REGIME (`regime`) | Decision (Jev) | `jev-latest` | Classifies the market from the price ratio, supply over demand and the trend. Cases: GLUT, BALANCED, SHORTAGE, CRASH. | Picking one label from structured numbers: what Jev is for. |
 | 4 | PICK MOVE (`move`) | Decision (Jev) | `jev-latest` | Picks the day's move from the regime, the buffers, the role and the personality. Cases: HOLD, SELL, BUY_FEED, OFFER. | A choice from a fixed list of four. |
-| 5 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort minimal | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |
-| 6 | CHECK ACTION (`check_action`) | Script | none (code) | Validates the action against the schema, clamps it to the caps and bounds, and rejects anything else. | Safety has to be exact: code, never a model. |
+| 5 | ROUTE MOVE (`route_move`) | Script | none (code) | Sends a HOLD straight to the check, and SELL, BUY_FEED or OFFER on to fill the numbers. The console added this step when it built the graph. | A fixed switch on the picked move: code. |
+| 6 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort minimal | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |
+| 7 | CHECK ACTION (`check_action`) | Script | none (code) | Validates the action against the schema, clamps it to the caps and bounds, and rejects anything else. | Safety has to be exact: code, never a model. |
 
 ```mermaid
 flowchart LR
@@ -95,14 +98,16 @@ flowchart LR
   skip_check["SKIP CHECK<br/>code, no model"]:::script
   regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
+  route_move["ROUTE MOVE<br/>code, no model"]:::script
   fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
   check_action["CHECK ACTION<br/>code, no model"]:::script
   read_snapshot --> skip_check
   skip_check -->|go| regime
   skip_check -->|skip| check_action
   regime --> move
-  move -->|SELL, BUY_FEED, OFFER| fill
-  move -->|HOLD| check_action
+  move --> route_move
+  route_move -->|SELL, BUY_FEED, OFFER| fill
+  route_move -->|HOLD| check_action
   fill --> check_action
   classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
@@ -181,6 +186,8 @@ flowchart LR
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c
 ```
+
+<!-- graph-tables:end -->
 
 </details>
 

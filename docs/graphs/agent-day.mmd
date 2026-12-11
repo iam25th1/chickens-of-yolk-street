@@ -4,14 +4,16 @@ flowchart LR
   skip_check["SKIP CHECK<br/>code, no model"]:::script
   regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
+  route_move["ROUTE MOVE<br/>code, no model"]:::script
   fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
   check_action["CHECK ACTION<br/>code, no model"]:::script
   read_snapshot --> skip_check
   skip_check -->|go| regime
   skip_check -->|skip| check_action
   regime --> move
-  move -->|SELL, BUY_FEED, OFFER| fill
-  move -->|HOLD| check_action
+  move --> route_move
+  route_move -->|SELL, BUY_FEED, OFFER| fill
+  route_move -->|HOLD| check_action
   fill --> check_action
   classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c

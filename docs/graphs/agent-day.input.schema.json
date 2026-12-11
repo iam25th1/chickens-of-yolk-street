@@ -1,6 +1,5 @@
 {
   "title": "agent-day input",
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "day": {
@@ -42,12 +41,102 @@
         },
         "stock": {
           "type": "object",
-          "propertyNames": {
-            "type": "string"
+          "properties": {
+            "cheap": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "standard": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "premium": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "white": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cream": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "brown": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "golden": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
-          "additionalProperties": {
-            "type": "number"
-          }
+          "required": [
+            "cheap",
+            "standard",
+            "premium",
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ],
+          "additionalProperties": false
         },
         "reasons": {
           "type": "array",
@@ -258,7 +347,10 @@
             "maximum": 9007199254740991
           },
           "contract": {
-            "type": "boolean"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

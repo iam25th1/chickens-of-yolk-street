@@ -74,7 +74,7 @@ The game still bounds every number when it applies a decision (price bands, stoc
 `graph-steps.ts`, `graph-schemas.ts`; designs in `packages/shared/src/graphs.ts` and
 [docs/graphs/](graphs/)). Four graphs built in the OpenServ console and called by their `gr_` id as the
 model on SERV's Responses API (`POST /v1/responses`, the input as JSON in `instructions`):
-**agent-day** (6 nodes: 3 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
+**agent-day** (7 nodes: 4 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
 **weekly-strategy** (4: 2 script, 2 agent: `gpt-5.4-mini` writes, `gpt-6-luna` checks) and
 **rival-entry** (3: 2 script, 1 Jev decision). Each is used only when its id is set
 (`GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID`; never logged).
