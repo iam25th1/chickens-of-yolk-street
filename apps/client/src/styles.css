@@ -1137,3 +1137,131 @@ input[type='range'].slider::-moz-range-thumb {
   border-width: 3px 2px 0 2px;
   border-color: var(--ink) transparent transparent transparent;
 }
+
+/* ---- HOW AGENTS THINK (AgentBrain.tsx) ---------------------------------------------------------- */
+
+.brain-graph {
+  position: relative;
+  flex: none;
+}
+
+.brain-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  shape-rendering: crispEdges;
+}
+
+.brain-edges path {
+  fill: none;
+  stroke: var(--wood);
+  stroke-width: 2px;
+}
+
+.brain-node {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 3px;
+  color: var(--ink);
+  line-height: 8px;
+  box-shadow:
+    0 0 0 1px var(--ink),
+    2px 2px 0 1px var(--ink);
+}
+
+.brain-node i,
+.brain-legend i,
+.brain-step-head i {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.brain-node span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.brain-legend {
+  gap: 6px;
+  align-items: center;
+}
+
+.brain-legend span {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.brain-totals {
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  padding: 2px 4px;
+  background: var(--straw);
+  box-shadow: 0 0 0 1px var(--ink);
+  line-height: 9px;
+}
+
+.brain-blurb {
+  line-height: 9px;
+}
+
+.brain-run {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  padding: 3px 4px;
+  text-align: left;
+  line-height: 9px;
+  white-space: normal;
+}
+
+.brain-run span {
+  overflow-wrap: anywhere;
+}
+
+.brain-run-head {
+  display: flex;
+  gap: 4px;
+  justify-content: space-between;
+}
+
+.brain-path {
+  flex: none;
+  padding: 0 3px;
+  color: var(--cream);
+  background: var(--sky-deep);
+}
+
+.brain-path.plain {
+  background: var(--wood);
+}
+
+.brain-path.rules {
+  background: var(--terracotta-deep);
+}
+
+.brain-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 4px;
+  background: var(--cream-deep);
+  line-height: 9px;
+}
+
+.brain-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  align-items: center;
+}

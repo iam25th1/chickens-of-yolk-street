@@ -6,7 +6,7 @@
 // per seed and across seeds, and the AI farm count stays within its bounds after every day close.
 import { describe, expect, it } from 'vitest';
 import { ECONOMY, aiFarmCap, emptyEggStock } from '@coys/shared';
-import { NearAiClient } from '../src/ai/nearai';
+import { ServClient } from '../src/ai/serv';
 import type { AgentContext } from '../src/agents/decision';
 import { ruleDecision } from '../src/agents/rules';
 import { RecordingChain, makeGame, type TestGame } from './helpers';
@@ -54,8 +54,9 @@ function landDays(coins: number[]): (number | null)[] {
 
 async function runSeed(seed: number): Promise<{ report: SeedReport; t: TestGame; players: { playerId: string; farmId: string }[] }> {
   let calls = 0;
-  const client = new NearAiClient({
+  const client = new ServClient({
     apiKey: 'sim',
+    minGapMs: 0,
     fetchImpl: (async (_url: string, init?: RequestInit) => {
       calls++;
       const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };

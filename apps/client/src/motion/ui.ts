@@ -83,6 +83,24 @@ export const motion = {
     return animate(el, { translateX: px(0, -width), duration: (width / pxPerSecond) * 1000, ease: 'linear', loop: true });
   },
 
+  /**
+   * The Agent Brain path: each node of a run lights up in turn (its type's colour, a small pop in
+   * quarter-step scales) and the edge into it turns barn red, a step every 320 ms; onDone after the last.
+   * With reduced motion the whole path is lit at once.
+   */
+  lightPath(nodes: HTMLElement[], edges: (SVGPathElement | null)[], colours: string[], onDone?: () => void): Timeline {
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = still ? 0 : 320;
+    const tl = createTimeline({ onComplete: () => onDone?.() });
+    nodes.forEach((n, i) => {
+      const edge = i > 0 ? edges[i - 1] : null;
+      if (edge) tl.add(edge, { stroke: ['#8b5a2b', '#b8321f'], duration: still ? 0 : 160, ease: 'linear' }, i * step);
+      tl.add(n, { backgroundColor: ['#e3cc96', colours[i] ?? '#e3cc96'], scale: { from: still ? 1 : 1.25, to: 1, modifier: quarter }, duration: still ? 0 : 260, ease: 'outQuad' }, i * step + (edge ? 80 : 0));
+    });
+    if (!nodes.length) tl.add({ v: 0 }, { v: 1, duration: 0 });
+    return tl;
+  },
+
   /** Idle bob for prompts. */
   bob(el: Element): JSAnimation {
     return animate(el, { translateY: px(0, -2), duration: 520, alternate: true, loop: true, ease: 'inOutSine' });

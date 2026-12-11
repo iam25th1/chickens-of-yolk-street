@@ -1,0 +1,28 @@
+{
+  "title": "haggle-round output",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "response": {
+      "type": "string",
+      "enum": [
+        "ACCEPT",
+        "COUNTER",
+        "WALK"
+      ]
+    },
+    "price": {
+      "type": "number"
+    },
+    "line": {
+      "type": "string",
+      "maxLength": 160
+    }
+  },
+  "required": [
+    "response",
+    "price",
+    "line"
+  ],
+  "additionalProperties": false
+}

@@ -2,9 +2,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ECONOMY } from '@coys/shared';
+import { CHAIN_SENTENCE, ECONOMY, JEV_MODEL } from '@coys/shared';
 import { ProviderChain } from './ai/chain';
-import { NearAiClient } from './ai/nearai';
+import { GraphClient } from './ai/graph-client';
 import type { InferenceProvider } from './ai/provider';
 import { ServClient } from './ai/serv';
 import { InferenceBudget, priceOf, type Pricing } from './agents/brain';
@@ -45,32 +45,30 @@ log(provenance ? `[feathers] founders.json provenance ${provenance}` : '[feather
 const chain = createChainWriter(process.env, renderer, log);
 if (chain.mode === 'noop') log('[chain] !!! NEAR testnet credentials missing: every daily settlement is a recorded NO-OP, nothing is signed');
 
-// the provider chain: NEAR AI Cloud, then SERV Reasoning, each only with its key; then the rules
+// the chain: each decision's Graph Sharding graph on SERV Reasoning (when its gr_ id is set), then one
+// plain SERV call, then the rules; all under one daily cap
 const inference = readInferenceConfig(process.env);
 const env = process.env;
-const nearAi = env.NEARAI_API_KEY ? new NearAiClient({ apiKey: env.NEARAI_API_KEY, baseUrl: env.NEARAI_BASE_URL, model: env.NEARAI_MODEL, cheapModel: env.NEARAI_CHEAP_MODEL }) : null;
 const serv = env.SERV_API_KEY
   ? new ServClient({ apiKey: env.SERV_API_KEY, baseUrl: env.SERV_BASE_URL, model: env.SERV_MODEL, cheapModel: env.SERV_CHEAP_MODEL, reasoningEffort: inference.servReasoningEffort })
   : null;
-const providers: InferenceProvider[] = [nearAi, serv].filter((p): p is NearAiClient | ServClient => p !== null);
-// prices: the *_MAIN_PRICE and *_CHEAP_PRICE variables first, then what the provider says (NEAR AI's /v1/models, SERV's published list), then the assumed ones (brain.ts)
+const providers: InferenceProvider[] = serv ? [serv] : [];
+const graphs = env.SERV_API_KEY ? new GraphClient({ apiKey: env.SERV_API_KEY, baseUrl: env.SERV_BASE_URL, ids: inference.graphIds }) : null;
+// prices: SERV_MAIN_PRICE and SERV_CHEAP_PRICE first, then SERV's published list; Jev's from GRAPH_JEV_PRICE, else assumed (graph-brain.ts)
 const pricing = new Map<string, Pricing>();
 for (const p of providers) for (const [model, price] of await p.pricing()) pricing.set(model, price);
-if (nearAi && inference.mainPrice) pricing.set(nearAi.model, inference.mainPrice);
-if (nearAi && inference.cheapPrice) pricing.set(nearAi.cheapModel, inference.cheapPrice);
 if (serv && inference.servMainPrice) pricing.set(serv.model, inference.servMainPrice);
 if (serv && inference.servCheapPrice) pricing.set(serv.cheapModel, inference.servCheapPrice);
+if (inference.jevPrice) pricing.set(JEV_MODEL, inference.jevPrice);
 const priced = (m: string): string => `${m} ${priceOf(pricing, m).input}/${priceOf(pricing, m).output}`;
-if (inference.capFrom === 'NEARAI_DAILY_SPEND_CAP_USD') log('[agents] NEARAI_DAILY_SPEND_CAP_USD is the old name of LLM_DAILY_CAP_USD (the cap now covers every provider): rename it');
+const graphNames = graphs?.configuredNames() ?? [];
 log(
-  providers.length
-    ? `[agents] agent decisions run on a provider chain: ${providers
-        .map((p) => `${p.label} (${p.cheapModel} for decisions${p.mainOnHardDays ? `, ${p.model} on hard days` : ''}, ${p.model} for weekly reflections)`)
-        .join(', then ')}, then the rule-based strategies as the last resort, all under a hard daily spend cap. ` +
-        `The live mode is whichever answers (healthz ai.mode, the AI tag's tooltip). A model is asked only when it matters: an agent's first look, its weekly strategy, and at most once in ${inference.gapDays} in-game days a hard day or a price move of ${Math.round(inference.priceMove * 100)}%. ` +
-        `Capped at ${inference.capUsd} USD per UTC day for all providers, each agent at ${inference.agentCap.calls} calls and ${inference.agentCap.usd} USD, ${inference.closeBudgetMs / 1000} s of model time per day close; ` +
-        `prices per million tokens: ${providers.flatMap((p) => [p.model, p.cheapModel].map(priced)).join(', ')}`
-    : '[agents] NEARAI_API_KEY and SERV_API_KEY unset: agents run on their rule strategies (no model provider)',
+  serv
+    ? `[agents] ${CHAIN_SENTENCE} Graphs set: ${graphNames.length ? graphNames.join(', ') : 'none yet (every decision takes the plain SERV call)'}. ` +
+        `Plain SERV: ${serv.cheapModel} for decisions, ${serv.model} for weekly notes. A model is asked only when something meaningful changed since an agent's last model decision (its first look, the market's balance, its cash or stock, a price move of ${Math.round(inference.priceMove * 100)}%), at most once in ${inference.gapDays} in-game days, within its fair share of ${inference.targetCallsPerDay} model-backed decisions a real day; a weekly note once every ${inference.noteHours} real hours. ` +
+        `Capped at ${inference.capUsd} USD per UTC day for graphs and plain calls together, each agent at ${inference.agentCap.calls} calls and ${inference.agentCap.usd} USD, ${inference.closeBudgetMs / 1000} s of model time per day close; ` +
+        `prices per million tokens: ${[serv.model, serv.cheapModel].map(priced).join(', ')}, Jev ${inference.jevPrice ? `${inference.jevPrice.input}/${inference.jevPrice.output}` : 'assumed 0.25/1.5'}`
+    : '[agents] SERV_API_KEY unset: agents run on their rule strategies (no model provider)',
 );
 const providerChain = new ProviderChain(providers, { closeBudgetMs: inference.closeBudgetMs });
 
@@ -85,8 +83,10 @@ const game = new Game({
   provenance,
   brain: {
     chain: providerChain,
-    budget: new InferenceBudget(db, inference.capUsd, Date.now, inference.agentCap),
+    budget: new InferenceBudget(db, inference.capUsd, Date.now, inference.agentCap, inference.targetCallsPerDay),
+    noteHours: inference.noteHours,
     pricing,
+    ...(graphs ? { graphs } : {}),
     priceMove: inference.priceMove,
     gapDays: inference.gapDays,
   },

@@ -1,9 +1,8 @@
-// SERV Reasoning (OpenServ), the second provider in the chain: tried when NEAR AI Cloud fails, has no
-// key or is paused. OpenAI-compatible (POST {base}/chat/completions with a Bearer key), with three
-// differences from NEAR AI that matter here: every request must carry a system message (else 400),
-// the reply cap is max_completion_tokens, and reasoning_effort (none, low, medium, high) sets how much
-// hidden reasoning a model may bill for. Strict json_schema response formats work as they are.
-// Server-side only: the key never leaves here.
+// SERV Reasoning (OpenServ), the plain call: the fallback when a decision's graph is unset, paused or
+// answers with nothing usable. OpenAI-compatible (POST {base}/chat/completions with a Bearer key):
+// every request must carry a system message (else 400), the reply cap is max_completion_tokens, and
+// reasoning_effort (none, low, medium, high) sets how much hidden reasoning a model may bill for.
+// Strict json_schema response formats work as they are. Server-side only: the key never leaves here.
 import { postChat, type ChatMessage, type ChatOptions, type ChatReply, type InferenceProvider, type Pricing } from './provider';
 
 export const SERV_DEFAULT_BASE_URL = 'https://inference-api.openserv.ai/v1';
@@ -34,6 +33,8 @@ export interface ServConfig {
   model?: string;
   cheapModel?: string;
   reasoningEffort?: ServReasoningEffort;
+  /** Least time between two calls, in ms (default 1000). */
+  minGapMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -42,9 +43,8 @@ export class ServClient implements InferenceProvider {
   readonly label = 'SERV Reasoning';
   readonly model: string;
   readonly cheapModel: string;
-  readonly mainOnHardDays = false;
-  /** Rate limits are not published: one call a second at most. */
-  readonly minGapMs = 1000;
+  /** Rate limits are not published: one call a second at most by default. */
+  readonly minGapMs: number;
   /** SERV bills about 200 prompt tokens of its own on every call (a 5-token prompt was billed about 200). */
   readonly overheadTokens = 200;
   readonly reasoningEffort: ServReasoningEffort;
@@ -56,6 +56,7 @@ export class ServClient implements InferenceProvider {
     this.model = cfg.model || SERV_DEFAULT_MODEL;
     this.cheapModel = cfg.cheapModel || SERV_DEFAULT_CHEAP_MODEL;
     this.reasoningEffort = cfg.reasoningEffort ?? 'none';
+    this.minGapMs = cfg.minGapMs ?? 1000;
     this.fetchImpl = cfg.fetchImpl ?? fetch;
   }
 

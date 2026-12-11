@@ -103,7 +103,24 @@ function Empty({ children }: { children: ReactNode }) {
   return <span style={{ lineHeight: '10px' }}>{children}</span>;
 }
 
-export function MarketPage({ farm, market, send, tab, onTab, onClose }: { farm: FarmState; market: MarketState; send: Send; tab: MarketTab; onTab: (t: MarketTab) => void; onClose: () => void }) {
+export function MarketPage({
+  farm,
+  market,
+  send,
+  tab,
+  onTab,
+  onBrain,
+  onClose,
+}: {
+  farm: FarmState;
+  market: MarketState;
+  send: Send;
+  tab: MarketTab;
+  onTab: (t: MarketTab) => void;
+  /** Opens HOW AGENTS THINK, the Agent Brain page. */
+  onBrain?: () => void;
+  onClose: () => void;
+}) {
   const { audio } = useServices();
   const v = useViewport();
   const news = useStore(toasts, (s) => s.list.at(-1) ?? null);
@@ -181,6 +198,19 @@ export function MarketPage({ farm, market, send, tab, onTab, onClose }: { farm: 
             {t.label}
           </button>
         ))}
+        {onBrain && (
+          <button
+            className="btn"
+            data-ui="market-brain"
+            title="How the AI agents decide: their SERV Reasoning graphs and their latest decisions"
+            onClick={() => {
+              uiSound(audio, 'click');
+              onBrain();
+            }}
+          >
+            HOW AGENTS THINK
+          </button>
+        )}
       </div>
       <p className="meaning" data-ui="market-line">
         {line}

@@ -2,6 +2,8 @@
 
 The demo post is up: https://x.com/25THPRMR/status/2121560697037271481. The drafts it was written from are kept below as they were.
 
+*Since 11 December 2026 SERV Reasoning by OpenServ is the only model provider, through Graph Sharding graphs; text below that names another provider describes the chain at that time.* The Graph Sharding post draft is [x-post-graph-sharding.md](x-post-graph-sharding.md).
+
 ## Draft 1
 
 > Built at NEAR HACKATHON: Chickens of Yolk Street 🥚

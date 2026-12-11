@@ -1,0 +1,126 @@
+{
+  "title": "rival-entry input",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "day": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "signals": {
+      "type": "object",
+      "properties": {
+        "supplyOverDemand": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "scarceDaysNeeded": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "recentBust": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aiFarmsOpen": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "cap": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "players": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "minAiFarms": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "supplyOverDemand",
+        "scarceDaysNeeded",
+        "recentBust",
+        "aiFarmsOpen",
+        "pending",
+        "cap",
+        "players",
+        "minAiFarms"
+      ],
+      "additionalProperties": false
+    },
+    "entrants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "persona": {
+            "type": "string"
+          },
+          "cash": {
+            "type": "number"
+          },
+          "hens": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feedKg": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "persona",
+          "cash",
+          "hens",
+          "feedKg"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "taken": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "day",
+    "signals",
+    "entrants",
+    "taken",
+    "seed"
+  ],
+  "additionalProperties": false
+}

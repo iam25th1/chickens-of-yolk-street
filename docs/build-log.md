@@ -3,6 +3,8 @@
 The dated build history of Chickens of Yolk Street, moved here from the README with its text unchanged (only
 relative links re-pointed so they still resolve from `docs/`).
 
+*Since 11 December 2026 SERV Reasoning by OpenServ is the only model provider, through Graph Sharding graphs; text below that names another provider describes the chain at that time.*
+
 ### Brief 10: a clean history, the Market page, profiles, badges and hatching (13 November 2026)
 
 - **History.** Three screenshot files that showed email-derived farm names were removed from every commit; the

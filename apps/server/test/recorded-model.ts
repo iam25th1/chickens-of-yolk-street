@@ -1,5 +1,5 @@
-// A recorded stand-in for the model. NEAR AI Cloud answers 402 (no credits), so the model's side of
-// the 30-day comparison replays recorded decisions: per agent kind and situation (glut, scarcity,
+// A recorded stand-in for the model, so the model's side of the 30-day comparison runs with no
+// network and no spend: it replays recorded decisions: per agent kind and situation (glut, scarcity,
 // normal), a few in-character decisions with reasons that differ from the rules (other price
 // shares, holding, expansion timing), and some replies that are not usable, to exercise the
 // fallbacks. scripts/record-agent-decisions.ts writes them to test/fixtures/agent-replies.json:
@@ -9,7 +9,7 @@
 // rival-0, sell orders sell-0 and sell-1); the replay maps those ids to the live ones in order and
 // scales a rival's numbers to its own farm, as a model reading the live observation would.
 import { AGENT_KINDS, ECONOMY, feedGramsPerHenDay, type AgentKind } from '@coys/shared';
-import { NearAiClient } from '../src/ai/nearai';
+import { ServClient } from '../src/ai/serv';
 import { CAST } from '../src/agents/cast';
 import { emptyDecision, hardDay, type AgentContext, type Decision, type FarmAction, type FarmBrief } from '../src/agents/decision';
 import { glutTrend, ruleDecision, scarceTrend } from '../src/agents/rules';
@@ -478,12 +478,12 @@ export function replay(reply: Decision, sample: Sample, c: AgentContext): Decisi
 }
 
 /**
- * The fake NEAR AI client: a fetch that answers each decision from the recorded replies for the
+ * The fake SERV client: a fetch that answers each decision from the recorded replies for the
  * agent's kind and situation (a variant picked by agent and day), each reflection from the recorded
  * ones, and every `invalidEvery`th call with an unusable reply. Usage is counted as a tokenizer
  * would (about 3 characters a token).
  */
-export function recordedModel(fixture: AgentReplies, opts: { invalidEvery?: number } = {}): { client: NearAiClient; tally: ReplayTally } {
+export function recordedModel(fixture: AgentReplies, opts: { invalidEvery?: number } = {}): { client: ServClient; tally: ReplayTally } {
   const every = opts.invalidEvery ?? 12;
   const tally: ReplayTally = { calls: 0, decisions: 0, reflections: 0, invalid: 0, byModel: {}, promptChars: 0, replyChars: 0, decisionPromptChars: 0, decisionReplyChars: 0, tokens: {} };
   const fetchImpl = (async (_url: string, init?: RequestInit) => {
@@ -521,5 +521,5 @@ export function recordedModel(fixture: AgentReplies, opts: { invalidEvery?: numb
     t.completion += usage.completion_tokens;
     return new Response(JSON.stringify({ choices: [{ message: { content } }], usage }));
   }) as typeof fetch;
-  return { client: new NearAiClient({ apiKey: 'recorded', fetchImpl }), tally };
+  return { client: new ServClient({ apiKey: 'recorded', minGapMs: 0, fetchImpl }), tally };
 }

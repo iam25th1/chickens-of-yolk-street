@@ -258,6 +258,10 @@ export function createGameServer(opts: GameServerOptions): Server {
         if (req.method === 'GET' && url.pathname === '/api/feathers') {
           return json(res, 200, await game.getMintPage());
         }
+        // the Agent Brain page: the latest agent decisions with their graph traces (scrubbed), and today's totals
+        if (req.method === 'GET' && url.pathname === '/api/brain') {
+          return json(res, 200, await game.brainPage());
+        }
         if (req.method === 'GET' && url.pathname === '/api/market') {
           return json(res, 200, { market: await game.getMarketState(), clock: game.getClock() });
         }

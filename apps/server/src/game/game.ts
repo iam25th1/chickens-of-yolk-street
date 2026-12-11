@@ -66,16 +66,23 @@ import {
   type PublicProfile,
   topBadges,
   type Settlement,
+  GRAPH_NAMES,
+  type BrainPage,
+  type GraphName,
 } from '@coys/shared';
 import { num, type Db, type Queryable } from '../db/db';
 import { migrate } from '../db/migrations';
-import { DecisionCache, MODE_WINDOW_DAYS, aiModeOf, decide, reflect, spendLine, type BrainOptions, type DecisionResult, type Tokens } from '../agents/brain';
+import { DecisionCache, MODE_WINDOW_DAYS, aiModeOf, decide, entryVerdict, haggleCounter, reflect, spendLine, type BrainOptions, type DecisionResult, type Tokens } from '../agents/brain';
+import { personaFor, personalityFor } from '../agents/cast';
+import { cleanText } from '../agents/decision';
+import { haggleStep } from '../agents/haggle';
+import { DbTraceSink, brainPage, pruneGraphRuns } from './graph-runs';
 import type { FarmAction } from '../agents/decision';
 import type { ProviderStatus } from '../ai/chain';
 import type { MintedFeather } from '../chain/batch';
 import { missedDays, storeLateDays, type ChainWriter, type MintResult } from '../chain/chain';
 import { drawForTicket, type Collection } from '../chain/mint';
-import { arriveCards, buyBagsFrom, createCards, expireCards, farmCards, practiceCard, respondCard, type Candidate } from './cards';
+import { arriveCards, buyBagsFrom, createCards, expireCards, farmCards, practiceCard, respondCard, type Candidate, type CounterAnswer } from './cards';
 import {
   applyDecision,
   bustIfBroke,
@@ -83,6 +90,7 @@ import {
   chargeForThinking,
   ensureCast,
   enterAiFarms,
+  entryCandidate,
   loyalistCreditQuote,
   openAgents,
   recordReason,
@@ -110,6 +118,7 @@ import {
   type Farm,
   type Outbound,
   type WeekStart,
+  loadMemory,
 } from './ctx';
 import { activeFarms, cancelOrder, emit, expireOrders, fillOrderAction, placeSellOrder, streetSell } from './market';
 import { featherCount, featherSlots, managementScore, milestoneViews, nextMilestone, rarityEstimates, redeemTicket, rollMilestones, standing, ticketViews } from './feathers';
@@ -184,7 +193,8 @@ interface Gathered {
 /** The AI part of /healthz: no keys, only states and today's numbers. */
 export interface AiStatus {
   mode: AiMode;
-  providers: Record<'nearai' | 'serv', ProviderStatus>;
+  /** The plain SERV call's state, and each graph's ('off' while its gr_ id is unset). */
+  providers: { serv: ProviderStatus; graphs: Record<GraphName, ProviderStatus> };
   todayUsd: number;
   capUsd: number;
   calls: number;
@@ -229,6 +239,10 @@ export class Game {
   private ticking = false;
   /** The agents' decisions for the coming close, gathered ahead of midnight so model calls never hold the close up. */
   private gathering: { day: number; promise: Promise<Gathered[] | null> } | null = null;
+  /** The rival-entry graph's verdict for the coming close, gathered with the decisions. */
+  private entry: { day: number; enter: boolean; entrant: string | null } | null = null;
+  /** When old traces were last dropped (real ms). */
+  private prunedAt = -Infinity;
   /** Decisions, reflections and model calls (by tier, with their tokens), for reports and tests. */
   readonly stats = { decisions: 0, modelCalls: 0, fallbacks: 0, skipped: 0, reflections: 0, reflectionCalls: 0, mainCalls: 0, cheapCalls: 0, promptTokens: 0, completionTokens: 0 };
 
@@ -238,7 +252,7 @@ export class Game {
     this.now = opts.now ?? Date.now;
     this.rng = opts.rng ?? seededRng(randomSeed());
     this.log = opts.log ?? ((line) => console.log(line));
-    this.brain = { cache: new DecisionCache(), ...opts.brain, log: this.log };
+    this.brain = { cache: new DecisionCache(), traces: new DbTraceSink(opts.db, this.now), ...opts.brain, log: this.log };
     this.withCast = opts.cast ?? true;
     this.settleEvery = Math.max(1, Math.floor(opts.settleEvery ?? 1));
     this.withEntrants = this.withCast && (opts.entrants ?? true);
@@ -783,7 +797,11 @@ export class Game {
     // the agents' mode, and each agent's own: the rules unless a provider answered lately (aiModeOf)
     const aiMode = await this.aiMode();
     const brainOf = (a: Record<string, unknown>): AiMode =>
-      aiMode !== 'rules' && (a.model_provider === 'nearai' || a.model_provider === 'serv') && num(a.model_day ?? -1e9) >= day - MODE_WINDOW_DAYS && this.brain.chain.usable(a.model_provider) ? a.model_provider : 'rules';
+      aiMode !== 'rules' &&
+      ((a.model_provider === 'serv' && this.brain.chain.usable('serv')) || (a.model_provider === 'graph' && this.brain.graphs?.usable('agent-day'))) &&
+      num(a.model_day ?? -1e9) >= day - MODE_WINDOW_DAYS
+        ? (a.model_provider as AiMode)
+        : 'rules';
     const ranking = await this.db.query(
       `SELECT f.id, f.name, f.owner_kind, f.cash_milli, f.bust_day, f.busts, a.kind AS agent_kind, p.auth_provider,
               (SELECT count(*) FROM hens h WHERE h.farm_id = f.id AND h.status = 'alive') AS hens
@@ -996,6 +1014,8 @@ export class Game {
         return { ok: false, code: 'invalid_action', message: 'NEAR testnet could not be reached just now; your ticket is safe, try again in a moment' };
       }
     }
+    // a real counter on an agent's card: haggle-round answers it, outside the lock, where code cannot alone
+    const counter = action.t === 'respondCard' && action.choice === 'counter' ? await this.counterAnswer(playerId, action.cardId, action.ask).catch(() => null) : null;
     const result = await this.serial(async (): Promise<ActionResult> => {
       try {
         await this.inTx(async (ctx) => {
@@ -1015,7 +1035,7 @@ export class Game {
           if (!row) throw new ActionError('not_found', 'farm not found');
           const farm = toFarm(row);
           const { rid: _rid, ...rest } = action;
-          await this.applyPlayerAction(ctx, farm, rest as PlayerAction);
+          await this.applyPlayerAction(ctx, farm, rest as PlayerAction, counter);
           ctx.touched.add(farm.id);
           // the badges this action can move (and the night owl and the rooster crow, for business)
           const metrics = [...(ACTION_BADGES[action.t] ?? [])];
@@ -1033,11 +1053,56 @@ export class Game {
     return result;
   }
 
-  private async applyPlayerAction(ctx: Ctx, farm: Farm, action: PlayerAction): Promise<void> {
+  /**
+   * haggle-round's answer to a player's real counter (round by round), or null when code answers it
+   * alone (an ask on the agent's side of its floor is accepted, an insult walks), the graph is unset,
+   * the agent's fair share is spent, or the run fails or takes over COUNTER_TIMEOUT_MS. Read only.
+   */
+  private async counterAnswer(playerId: string, cardId: string, ask: number | undefined): Promise<CounterAnswer | null> {
+    if (!this.brain.graphs?.configured('haggle-round') || ask === undefined || !(ask > 0)) return null;
+    const [r] = await this.db.query(
+      `SELECT c.*, a.id AS a_id, a.kind AS a_kind, a.name AS a_name, a.entrant_key AS a_entrant FROM cards c JOIN farms f ON f.id = c.farm_id JOIN agents a ON a.id = c.agent_id
+       WHERE c.id = $1 AND f.player_id = $2 AND c.status = 'open' AND c.side <> 'none'`,
+      [cardId, playerId],
+    );
+    if (!r) return null;
+    const kind = r.a_kind as AgentKind;
+    const entrant = (r.a_entrant as string | null) ?? null;
+    const p = personalityFor(kind, entrant);
+    const round = num(r.round);
+    const side = r.side as 'agent_buys' | 'agent_sells';
+    const rules = haggleStep({ offer: num(r.offer_milli), reserve: num(r.reserve_milli), round, side }, Math.round(ask * 1000), p);
+    if (rules.outcome === 'accept' || (rules.outcome === 'walk' && rules.insulted)) return null;
+    const memory = await loadMemory(this.db, String(r.a_id), String(r.farm_id));
+    const what = r.kind === 'buyout-offer' ? 'hens' : r.tier ? 'bags of feed' : 'eggs';
+    const out = await haggleCounter(
+      {
+        agent: { id: String(r.a_id), name: String(r.a_name), kind, entrant },
+        day: this.clock.day,
+        decisionTrace: (r.decision_trace as string | null) ?? null,
+        input: {
+          agent: { name: String(r.a_name), kind, persona: cleanText(personaFor(kind, entrant), 400), concession: p.concession, pride: p.pride },
+          side,
+          item: `${num(r.qty)} ${String(r.grade ?? r.tier ?? '')} ${what}`.replace(/\s+/g, ' ').trim(),
+          opening: Math.round(num(r.offer_milli) / 10) / 100,
+          floor: Math.round(num(r.reserve_milli) / 10) / 100,
+          ask: Math.round(ask * 100) / 100,
+          round,
+          maxRounds: ECONOMY.haggle.maxRounds,
+          maxAskStretch: ECONOMY.haggle.maxAskStretch,
+          goodwill: { deals: memory.deals, refusals: memory.refusals, hagglesWon: memory.hagglesWon, hagglesLost: memory.hagglesLost },
+        },
+      },
+      this.brain,
+    );
+    return out ? { round, ...out } : null;
+  }
+
+  private async applyPlayerAction(ctx: Ctx, farm: Farm, action: PlayerAction, counter: CounterAnswer | null = null): Promise<void> {
     if (farm.bustDay !== null) throw new ActionError('farm_bust', 'this farm is bust');
     switch (action.t) {
       case 'respondCard':
-        return respondCard(ctx, farm, action.cardId, action.choice, action.ask);
+        return respondCard(ctx, farm, action.cardId, action.choice, action.ask, counter);
       case 'deliverContract':
         return deliverContract(ctx, farm, action.contractId);
       case 'placeOrder':
@@ -1333,6 +1398,8 @@ export class Game {
     const out: Gathered[] = [];
     // one at a time keeps model calls polite; each is bounded by its own timeout and all of them by the close's time budget
     const chain = this.brain.chain;
+    // the day's target is shared among the open agents (and the street, for rival entry)
+    this.brain.budget.setAgents(agents.length + 1);
     chain.beginClose();
     try {
       for (const agent of agents) {
@@ -1340,14 +1407,21 @@ export class Game {
         const due = await weekToReflect(ctx, agent);
         let reflection: Gathered['reflection'] = null;
         if (due) {
-          const r = await reflect(c, due.week, this.brain);
+          const r = await reflect(c, due.week, this.brain, { lastNoteAt: agent.noteAt });
           reflection = { text: r.text, brain: r.model ?? 'rules', provider: r.brain === 'rules' ? null : r.brain, now: due.now, tokens: r.tokens ?? null };
           c.agent.reflection = r.text;
         }
         // a reflection by a model just now counts as its latest model answer
         const lastModelDay = reflection?.provider ? ctx.day : agent.modelDay;
-        const result = await decide(c, this.brain, { lastModelMultiplier: agent.modelMultiplier, lastModelDay });
+        const result = await decide(c, this.brain, { lastModelMultiplier: agent.modelMultiplier, lastModelDay, lastModelState: agent.modelState });
         out.push({ agentId: agent.id, result, multiplier: c.market.multiplier, reflection, firstWeek: !due && !agent.weekStart ? await weekNow(ctx, agent) : null });
+      }
+      // a new AI farm may enter at this close: the rival-entry graph decides when it can (read only here)
+      this.entry = null;
+      if (this.withEntrants && this.brain.graphs?.configured('rival-entry')) {
+        const input = await entryCandidate(ctx, Math.floor(this.rng() * 1e6));
+        const verdict = input ? await entryVerdict(input, this.brain) : null;
+        if (verdict) this.entry = { day: ctx.day, enter: verdict.enter, entrant: verdict.entrant };
       }
     } finally {
       chain.endClose();
@@ -1358,7 +1432,13 @@ export class Game {
   /** The daily AI spend line, once a real hour, after a day close (so the mode counts its answers). */
   private async logAiSpend(): Promise<void> {
     const chain = this.brain.chain;
-    if (!chain.configured || chain.now() - chain.spendLoggedAt < 3_600_000) return;
+    // old traces go once a real hour
+    if (chain.now() - this.prunedAt >= 3_600_000) {
+      this.prunedAt = chain.now();
+      const n = await pruneGraphRuns(this.db, this.now()).catch(() => 0);
+      if (n) this.log(`[agents] dropped ${n} decision traces older than the retention window`);
+    }
+    if ((!chain.configured && !this.brain.graphs?.configuredNames().length) || chain.now() - chain.spendLoggedAt < 3_600_000) return;
     chain.spendLoggedAt = chain.now();
     this.log(await this.aiSpendLine());
   }
@@ -1375,7 +1455,12 @@ export class Game {
   /** The agents' mode now (see aiModeOf). */
   async aiMode(): Promise<AiMode> {
     const rows = await this.db.query('SELECT model_provider AS provider, model_day AS day FROM agents WHERE model_day >= $1', [this.clock.day - MODE_WINDOW_DAYS]);
-    return aiModeOf(rows, this.clock.day, this.brain.chain, this.capReached());
+    return aiModeOf(rows, this.clock.day, this.brain.chain, this.capReached(), this.brain.graphs);
+  }
+
+  /** The public Agent Brain page: the latest decisions with their traces, and today's totals. */
+  async brainPage(): Promise<BrainPage> {
+    return brainPage(this.db, { now: this.now(), capUsd: this.brain.budget.capUsd, target: this.brain.budget.target, mode: await this.aiMode(), configured: this.brain.graphs?.configuredNames() ?? [] });
   }
 
   /** The AI part of /healthz. */
@@ -1383,7 +1468,7 @@ export class Game {
     const u = await this.brain.budget.usage();
     return {
       mode: await this.aiMode(),
-      providers: this.brain.chain.status(),
+      providers: { serv: this.brain.chain.status().serv, graphs: this.brain.graphs?.status() ?? (Object.fromEntries(GRAPH_NAMES.map((n) => [n, { state: 'off' }])) as Record<GraphName, ProviderStatus>) },
       todayUsd: Math.round(u.spendUsd * 1e6) / 1e6,
       capUsd: this.brain.budget.capUsd,
       calls: u.calls,
@@ -1440,7 +1525,7 @@ export class Game {
           const agent = toAgent(row);
           if (reflection) {
             await storeReflection(ctx, agent, reflection.text, reflection.now, reflection.brain);
-            if (reflection.provider) await q.query('UPDATE agents SET model_provider = $2, model_day = $3 WHERE id = $1', [agent.id, reflection.provider, day]);
+            if (reflection.provider) await q.query('UPDATE agents SET model_provider = $2, model_day = $3, note_at = $4 WHERE id = $1', [agent.id, reflection.provider, day, ctx.now]);
             this.stats.reflections++;
             if (reflection.brain !== 'rules') this.stats.reflectionCalls++;
             this.count(reflection.tokens);
@@ -1455,7 +1540,7 @@ export class Game {
           this.stats.decisions += result.brain === 'skipped' ? 0 : 1;
           if (result.brain !== 'rules' && result.brain !== 'skipped') {
             this.stats.modelCalls++;
-            await q.query('UPDATE agents SET model_provider = $2, model_day = $3, model_multiplier = $4 WHERE id = $1', [agent.id, result.brain, day, multiplier]);
+            await q.query('UPDATE agents SET model_provider = $2, model_day = $3, model_multiplier = $4, model_state = $5 WHERE id = $1', [agent.id, result.brain, day, multiplier, result.gate ? JSON.stringify(result.gate) : null]);
           }
           if (result.fallback) this.stats.fallbacks++;
           if (result.brain === 'skipped') this.stats.skipped++;
@@ -1512,12 +1597,17 @@ export class Game {
         await this.refreshShop(ctx);
         if (this.withCast) await ensureCast(ctx, this.createFarmFn);
         // a new AI farm may enter: when eggs ran short for days, a rival went bust, or too few are open
-        if (this.withEntrants) await enterAiFarms(ctx, this.createFarmFn);
+        const verdict = this.entry?.day === day ? this.entry : null;
+        this.entry = null;
+        if (this.withEntrants) await enterAiFarms(ctx, this.createFarmFn, verdict);
         // orders, fills and offers price against the new day's market
         const candidates: Candidate[] = [];
         for (const { agentId, result } of acted) {
           const [row] = await q.query(`SELECT ${AGENT_COLUMNS} FROM agents WHERE id = $1 AND status = 'open'`, [agentId]);
-          if (row) candidates.push(...(await applyDecision(ctx, toAgent(row), result.decision, this.applyFarmAction, 'open')));
+          if (!row) continue;
+          // each card keeps the trace of the decision that made it: a haggle on it is chained to that
+          const made = await applyDecision(ctx, toAgent(row), result.decision, this.applyFarmAction, 'open');
+          candidates.push(...made.map((c) => (result.trace ? { ...c, trace: result.trace } : c)));
         }
         // other players' open sell orders reach each player as a trade card
         const trades: { farmId: string; orderId: string }[] = [];

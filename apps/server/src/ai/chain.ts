@@ -1,5 +1,5 @@
-// The provider chain: NEAR AI Cloud first, then SERV Reasoning, then the rules (in the brain). Each
-// provider has a breaker held in memory: a refusal (401, 402 or 403: a bad key or no credits) skips
+// The plain SERV Reasoning call's pacing and breaker (the graphs have their own, ai/graph-client.ts);
+// after it come the rules (in the brain). A breaker is held in memory: a refusal (401, 402 or 403: a bad key or no credits) skips
 // it for 30 minutes, a 429 backs off from 30 seconds doubling to 10 minutes, and a 5xx, a timeout or
 // a bad request skips it for 2 minutes doubling to 30. A breaker reports only its changes (paused,
 // paused for a new reason, answering again), never each skipped call. Calls to one provider are
@@ -45,7 +45,7 @@ const WHY: Record<FailureKind, string> = {
   unusable: 'answered with nothing usable',
 };
 
-class Breaker {
+export class Breaker {
   private until = 0;
   private strikes = 0;
   private last: { kind: FailureKind; status: number | null } | null = null;
@@ -66,7 +66,7 @@ class Breaker {
     const changed = !same;
     this.last = { kind: err.kind, status: err.status };
     if (!changed || pause === 0) return null;
-    return `[ai] ${label} ${WHY[err.kind]}${err.status ? ` (HTTP ${err.status})` : ''}: skipped for ${minutes(pause)}, then tried again; the next provider or the rules decide meanwhile`;
+    return `[ai] ${label} ${WHY[err.kind]}${err.status ? ` (HTTP ${err.status})` : ''}: skipped for ${minutes(pause)}, then tried again; the next step of the chain decides meanwhile`;
   }
 
   /** Records an answer and returns the log line when the provider was failing. */
@@ -184,7 +184,7 @@ export class ProviderChain {
   /** Each provider's state, for /healthz: never a key. */
   status(): Record<ProviderName, ProviderStatus> {
     const now = this.clock();
-    const out: Record<ProviderName, ProviderStatus> = { nearai: { state: 'off' }, serv: { state: 'off' } };
+    const out: Record<ProviderName, ProviderStatus> = { serv: { state: 'off' } };
     for (const p of this.providers) out[p.name] = this.breakers.get(p.name)?.status(now) ?? { state: 'off' };
     return out;
   }

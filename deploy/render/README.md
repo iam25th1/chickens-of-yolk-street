@@ -30,8 +30,8 @@ the game clock, and a free database expires.
    | `SESSION_SECRET` | a long random string (Pier's, to keep players signed in across a move) |
    | `PRIVY_APP_ID`, `PRIVY_VERIFICATION_KEY` | from the Privy dashboard (the key is optional) |
    | `NEAR_TESTNET_ACCOUNT_ID`, `NEAR_TESTNET_PRIVATE_KEY` | `play.coys-game.testnet` and its testnet key |
-   | `NEARAI_API_KEY` | from cloud.near.ai |
-   | `SERV_API_KEY` | from OpenServ (SERV Reasoning, the fallback provider) |
+   | `SERV_API_KEY` | from OpenServ (SERV Reasoning, the only model provider) |
+   | `GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID` | each graph's `gr_` id from the OpenServ console (optional: an unset graph takes the plain SERV call) |
 
    `NODE_ENV=production`, `DATABASE_URL` (from the database) and `LLM_DAILY_CAP_USD=1.5` are
    set by the Blueprint.

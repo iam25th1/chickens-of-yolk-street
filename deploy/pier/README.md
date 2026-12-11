@@ -58,17 +58,16 @@ Set these on the service. Values marked secret never go in the repo, a chat or a
 | `PRIVY_VERIFICATION_KEY` | Privy verification key (PEM) | optional; without it the server fetches Privy's JWKS |
 | `NEAR_TESTNET_ACCOUNT_ID` | `play.coys-game.testnet` | the production contract account ([deploy/testnet.md](../testnet.md)) |
 | `NEAR_TESTNET_PRIVATE_KEY` | secret: `ed25519:...` | testnet only |
-| `NEARAI_API_KEY` | secret | first provider; answers 402 until the NEAR AI account has credits |
-| `SERV_API_KEY` | secret | SERV Reasoning, the fallback provider; without either key the agents run on their rules |
-| `LLM_DAILY_CAP_USD` | `1.5` (the default) | hard cap per UTC day, every provider together; the old `NEARAI_DAILY_SPEND_CAP_USD` is still read when this is unset |
+| `SERV_API_KEY` | secret | SERV Reasoning, the only model provider (graphs and plain calls); without it the agents run on their rules |
+| `GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID` | secret: a `gr_` id each, from the OpenServ console | each graph is used only once its id is set; until then its decisions take the plain SERV call ([docs/graphs/](../../docs/graphs/README.md)) |
+| `LLM_DAILY_CAP_USD` | `1.5` (the default) | hard cap per UTC day, graph runs and plain calls together |
 
 Leave unset in production: `ALLOW_DEV_LOGIN`, `DEMO_DAY_SECONDS`, `DEMO_MODE`,
 `ALLOW_PGLITE_IN_PRODUCTION`. Optional with defaults: `NEAR_TESTNET_RPC_URL`,
 `NEAR_GAME_CONTRACT_ID`, `CHAIN_MINT_NEAR`, `CHAIN_MIN_BALANCE_NEAR`,
-`AGENT_ACCOUNT_FUNDING_NEAR`, `NEARAI_BASE_URL`, `NEARAI_MODEL`, `NEARAI_CHEAP_MODEL`,
-`NEARAI_MAIN_PRICE`, `NEARAI_CHEAP_PRICE`, `SERV_BASE_URL`, `SERV_MODEL`, `SERV_CHEAP_MODEL`,
-`SERV_REASONING_EFFORT`, `SERV_MAIN_PRICE`, `SERV_CHEAP_PRICE`, `LLM_AGENT_DAILY_CAP_USD`,
-`LLM_AGENT_DAILY_CALLS`, `LLM_PRICE_MOVE`, `LLM_DECISION_GAP_DAYS`, `LLM_CLOSE_BUDGET_SECONDS`
+`AGENT_ACCOUNT_FUNDING_NEAR`, `SERV_BASE_URL`, `SERV_MODEL`, `SERV_CHEAP_MODEL`,
+`SERV_REASONING_EFFORT`, `SERV_MAIN_PRICE`, `SERV_CHEAP_PRICE`, `GRAPH_JEV_PRICE`, `LLM_AGENT_DAILY_CAP_USD`,
+`LLM_AGENT_DAILY_CALLS`, `LLM_PRICE_MOVE`, `LLM_DECISION_GAP_DAYS`, `LLM_CLOSE_BUDGET_SECONDS`, `LLM_TARGET_CALLS_PER_DAY` (300), `LLM_NOTE_HOURS` (168)
 (see [docs/agents.md](../../docs/agents.md) for what they cost). Every variable is described
 in [.env.example](../../.env.example).
 

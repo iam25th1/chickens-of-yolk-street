@@ -1,6 +1,7 @@
 import { openDb, type Db } from '../src/db/db';
 import { InferenceBudget, type Pricing } from '../src/agents/brain';
 import { ProviderChain } from '../src/ai/chain';
+import type { GraphClient } from '../src/ai/graph-client';
 import type { InferenceProvider } from '../src/ai/provider';
 import { buildDayBatch, buildLateSettlement, buildRangeBatch, commitBalances, commitBatch, digestOf, type DayBatch, type RangeBatch } from '../src/chain/batch';
 import type { LeagueConfig } from '@coys/shared';
@@ -141,6 +142,8 @@ export async function makeGame(
     client?: InferenceProvider | null;
     /** The whole provider chain, in order, instead of one client. */
     providers?: InferenceProvider[];
+    /** The agents' graphs (fakes: no network). */
+    graphs?: GraphClient;
     capUsd?: number;
     season?: string;
     db?: Db;
@@ -176,6 +179,7 @@ export async function makeGame(
       chain: new ProviderChain(providers, { sleep: async () => undefined }),
       budget: new InferenceBudget(db, opts.capUsd ?? 1, () => clock.t),
       pricing: opts.realModels ? new Map() : testPrices,
+      ...(opts.graphs ? { graphs: opts.graphs } : {}),
     },
   });
   await game.init();

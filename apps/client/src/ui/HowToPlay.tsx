@@ -1,11 +1,12 @@
 // The How to play guide: short sections in plain words, each with a picture from the game's own
 // art. Opens from Settings and from the ? in the top bar. One section at a time, with previous and
 // next; a section longer than the window allows is split into pages (never a scrollbar).
-import { Children, Fragment, isValidElement, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, Fragment, createContext, isValidElement, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BADGES, ECONOMY, LAND_IDS, LAND_NAME, MARKET_CHART_DAYS, MILESTONE_IDS, UNLOCK_IDS, type TicketMilestone } from '@coys/shared';
 import { uiSound, useServices } from '../app/services';
 import { useViewport } from '../app/Stage';
 import { AiHowLine } from './AiBadge';
+import { TYPE_COLOUR } from './AgentBrain';
 import { Modal } from './Modal';
 import { Paged } from './Paged';
 import { Badge } from './Badge';
@@ -44,6 +45,38 @@ function Hen() {
 function Art({ id, row, zoom }: { id: string; row: string; zoom?: number }) {
   const v = useViewport();
   return <SheetSprite id={id} row={row} play="loop" size={v.p * (zoom ?? 1)} box={{ w: 72, h: 72 }} />;
+}
+
+/** Opens HOW AGENTS THINK from the guide (where the guide was opened from decides how). */
+const BrainLink = createContext<(() => void) | null>(null);
+
+function OpenBrain() {
+  const open = useContext(BrainLink);
+  const { audio } = useServices();
+  if (!open) return null;
+  return (
+    <button
+      className="btn red"
+      data-ui="guide-brain"
+      onClick={() => {
+        uiSound(audio, 'click');
+        open();
+      }}
+    >
+      OPEN HOW AGENTS THINK
+    </button>
+  );
+}
+
+/** A tiny graph: a script, a decision and an agent step in their colours. */
+function MiniGraph() {
+  return (
+    <div className="col" style={{ gap: 6, alignItems: 'center' }} aria-hidden="true">
+      {(['script', 'decision', 'agent'] as const).map((k) => (
+        <span key={k} style={{ width: 40, height: 12, background: TYPE_COLOUR[k], boxShadow: '0 0 0 1px #2a160c, 2px 2px 0 1px #2a160c' }} />
+      ))}
+    </div>
+  );
 }
 
 const SECTIONS: Section[] = [
@@ -212,6 +245,28 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: 'agents',
+    title: 'HOW AGENTS THINK',
+    short: 'HOW AGENTS THINK',
+    picture: () => <MiniGraph />,
+    body: (
+      <>
+        <p>
+          THE AI FARMS, SUPPLIERS AND BUYERS DECIDE THROUGH GRAPHS ON SERV REASONING BY OPENSERV. EACH GRAPH SPLITS A DECISION INTO SMALL STEPS: CODE FOR THE SUMS AND CHECKS, JEV FOR PICKING
+          FROM A FIXED LIST, AND A SMALL AI MODEL ONLY WHERE A STEP NEEDS WORDS OR JUDGEMENT. IF A GRAPH IS NOT ANSWERING, A PLAIN SERV CALL DECIDES, AND IF THAT FAILS TOO, EACH AGENT&apos;S OWN
+          RULES. A HARD DAILY CAP KEEPS THE SPEND SMALL.
+        </p>
+        <p>
+          FOUR GRAPHS: AGENT DAY (EACH AGENT&apos;S MOVE ON THE DAYS THAT MATTER), HAGGLE ROUND (ITS ANSWER TO YOUR COUNTER, PREPARED WITH ITS OFFER), WEEKLY STRATEGY (ITS NOTE FOR NEXT WEEK)
+          AND RIVAL ENTRY (WHETHER A NEW AI FARM OPENS). HOW AGENTS THINK SHOWS THE LATEST DECISIONS AND THE PATH EACH TOOK, STEP BY STEP.
+        </p>
+        <p>
+          <OpenBrain />
+        </p>
+      </>
+    ),
+  },
+  {
     id: 'feathers',
     title: 'FEATHERS (BETA)',
     short: 'FEATHERS',
@@ -350,7 +405,7 @@ function blocksOf(body: ReactNode): ReactNode[] {
   return out;
 }
 
-export function HowToPlay({ onClose }: { onClose: () => void }) {
+export function HowToPlay({ onClose, onBrain }: { onClose: () => void; onBrain?: () => void }) {
   const { audio } = useServices();
   const v = useViewport();
   const [at, setAt] = useState(0);
@@ -389,34 +444,36 @@ export function HowToPlay({ onClose }: { onClose: () => void }) {
     </button>
   ));
   return (
-    <Modal title="HOW TO PLAY" onClose={onClose} w={520} h={320} className="guide-page">
-      <div ref={guide} className="row" style={{ alignItems: 'flex-start', gap: 8 }} data-ui="guide">
-        {wide && (
-          <nav className="col" style={{ width: 150, flex: 'none', gap: 1, ...(pagedNav ? { height: room } : {}) }} aria-label="Sections" data-ui="guide-nav">
-            {pagedNav ? <Paged items={buttons} gap={1} fill show={at} ui="guide-nav-pages" /> : buttons}
-          </nav>
-        )}
-        <article className="col" style={{ flex: 1, minWidth: 0, gap: 6 }} data-ui="guide-section" data-section={s.id}>
-          <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-            <div style={{ width: 72, height: 72, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e3cc96' }}>{s.picture()}</div>
-            <h3 className="panel-title" style={{ margin: 0 }}>
-              {s.title}
-            </h3>
-          </div>
-          <div className="guide-text">
-            <Paged
-              key={s.id}
-              items={blocksOf(s.body)}
-              gap={4}
-              resetKey={s.id}
-              label={`SECTION ${at + 1} OF ${SECTIONS.length}`}
-              onPrevEdge={at > 0 ? () => go(at - 1) : undefined}
-              onNextEdge={at < SECTIONS.length - 1 ? () => go(at + 1) : undefined}
-              ui="guide-pages"
-            />
-          </div>
-        </article>
-      </div>
-    </Modal>
+    <BrainLink.Provider value={onBrain ?? null}>
+      <Modal title="HOW TO PLAY" onClose={onClose} w={520} h={320} className="guide-page">
+        <div ref={guide} className="row" style={{ alignItems: 'flex-start', gap: 8 }} data-ui="guide">
+          {wide && (
+            <nav className="col" style={{ width: 150, flex: 'none', gap: 1, ...(pagedNav ? { height: room } : {}) }} aria-label="Sections" data-ui="guide-nav">
+              {pagedNav ? <Paged items={buttons} gap={1} fill show={at} ui="guide-nav-pages" /> : buttons}
+            </nav>
+          )}
+          <article className="col" style={{ flex: 1, minWidth: 0, gap: 6 }} data-ui="guide-section" data-section={s.id}>
+            <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <div style={{ width: 72, height: 72, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#e3cc96' }}>{s.picture()}</div>
+              <h3 className="panel-title" style={{ margin: 0 }}>
+                {s.title}
+              </h3>
+            </div>
+            <div className="guide-text">
+              <Paged
+                key={s.id}
+                items={blocksOf(s.body)}
+                gap={4}
+                resetKey={s.id}
+                label={`SECTION ${at + 1} OF ${SECTIONS.length}`}
+                onPrevEdge={at > 0 ? () => go(at - 1) : undefined}
+                onNextEdge={at < SECTIONS.length - 1 ? () => go(at + 1) : undefined}
+                ui="guide-pages"
+              />
+            </div>
+          </article>
+        </div>
+      </Modal>
+    </BrainLink.Provider>
   );
 }

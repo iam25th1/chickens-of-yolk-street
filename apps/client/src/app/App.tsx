@@ -14,6 +14,7 @@ import { FarmScreen } from '../screens/FarmScreen';
 import { LoadingScreen } from '../screens/LoadingScreen';
 import { GuestLimitScreen, LoginScreen, type SignedIn } from '../screens/LoginScreen';
 import { TitleScreen } from '../screens/TitleScreen';
+import { AgentBrain } from '../ui/AgentBrain';
 import { FeatherMint } from '../ui/FeatherMint';
 import { OPEN_MINT_KEY } from '../state/ui';
 import { settings } from '../state/settings';
@@ -26,10 +27,12 @@ import { ServicesContext, type Services } from './services';
 import { Stage, useViewport } from './Stage';
 import { viewport } from './viewport';
 
-type Screen = 'boot' | 'title' | 'mint' | 'login' | 'guestLimit' | 'loadingFarm' | 'farm';
+type Screen = 'boot' | 'title' | 'mint' | 'brain' | 'login' | 'guestLimit' | 'loadingFarm' | 'farm';
 
 /** The Feather Mint's own address. */
 const MINT_PATH = '/mint';
+/** HOW AGENTS THINK, the Agent Brain page's own address. */
+const BRAIN_PATH = '/brain';
 
 
 const FONTS = ['16px "Pixelify Sans"', '8px Silkscreen', 'bold 8px Silkscreen'];
@@ -94,7 +97,7 @@ export function App() {
         await Promise.all([assets.loadGroups([...TITLE_GROUPS], v0.p, { onEach: tick }), ...FONTS.map((f) => document.fonts.load(f).then(tick, tick))]);
         // the mint's own address opens the mint (it needs the card art)
         if (location.pathname === MINT_PATH) await assets.loadGroups(['cards'], v0.p).catch(() => undefined);
-        setScreen(location.pathname === MINT_PATH ? 'mint' : 'title');
+        setScreen(location.pathname === MINT_PATH ? 'mint' : location.pathname === BRAIN_PATH ? 'brain' : 'title');
         // the farm's art warms while the title shows (PLAY then opens the farm at once)
         void assets
           .loadGroups([...FARM_GROUPS], viewport.get().farm.k, { quick: true })
@@ -154,14 +157,32 @@ export function App() {
     if (location.pathname === MINT_PATH) history.pushState(null, '', '/');
     setScreen('title');
   };
-  // the mint's own tab title
+  const openBrain = () => {
+    unlockAudio();
+    if (location.pathname !== BRAIN_PATH) history.pushState(null, '', BRAIN_PATH);
+    setScreen('brain');
+  };
+  const leaveBrain = () => {
+    if (location.pathname === BRAIN_PATH) history.pushState(null, '', '/');
+    setScreen('title');
+  };
+  // the mint's and the brain page's own tab titles
   useEffect(() => {
     const base = 'Chickens of Yolk Street (Beta): an egg farm in a market of players and AI';
-    document.title = screen === 'mint' ? 'Feather Mint: Chickens of Yolk Street (Beta)' : base;
+    document.title = screen === 'mint' ? 'Feather Mint: Chickens of Yolk Street (Beta)' : screen === 'brain' ? 'How Agents Think: Chickens of Yolk Street (Beta)' : base;
   }, [screen]);
-  // the browser's back and forward move between the title and the mint
+  // the browser's back and forward move between the title and the mint or the brain page
   useEffect(() => {
-    const onPop = () => setScreen((s) => (s === 'title' && location.pathname === MINT_PATH ? 'mint' : s === 'mint' && location.pathname !== MINT_PATH ? 'title' : s));
+    const onPop = () =>
+      setScreen((s) =>
+        s === 'title' && location.pathname === MINT_PATH
+          ? 'mint'
+          : s === 'title' && location.pathname === BRAIN_PATH
+            ? 'brain'
+            : (s === 'mint' && location.pathname !== MINT_PATH) || (s === 'brain' && location.pathname !== BRAIN_PATH)
+              ? 'title'
+              : s,
+      );
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [setScreen]);
@@ -286,7 +307,7 @@ export function App() {
       {services && (
         <ServicesContext.Provider value={services}>
           <div ref={screenEl} className="layer">
-            {screen !== 'farm' && screen !== 'mint' && (
+            {screen !== 'farm' && screen !== 'mint' && screen !== 'brain' && (
               <div className="stage640">
                 {screen === 'boot' && <LoadingScreen progress={progress} label="WAKING THE HENS" />}
                 {screen === 'title' && <TitleScreen audioReady={audioReady} onPlay={play} onSignIn={signIn} onMint={openMint} onSettings={() => setSettingsOpen(true)} />}
@@ -318,6 +339,11 @@ export function App() {
                 />
               </div>
             )}
+            {screen === 'brain' && (
+              <div className="layer">
+                <AgentBrain onClose={leaveBrain} closeLabel="TITLE" />
+              </div>
+            )}
             {/* the title's live prices run along the whole window's foot */}
             {screen === 'title' && <Ticker />}
             {screen === 'farm' && signedIn && (
@@ -326,7 +352,13 @@ export function App() {
           </div>
           {guideOpen && screen !== 'farm' && (
             <div className="layer" style={{ zIndex: 65 }}>
-              <HowToPlay onClose={() => setGuideOpen(false)} />
+              <HowToPlay
+                onClose={() => setGuideOpen(false)}
+                onBrain={() => {
+                  setGuideOpen(false);
+                  openBrain();
+                }}
+              />
             </div>
           )}
           {/* a deploy while the page was open: offer the new version */}

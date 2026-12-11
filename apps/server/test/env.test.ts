@@ -31,32 +31,38 @@ describe('configuration', () => {
     expect(() => readConfig({ DEMO_DAY_SECONDS: 'fast' }, '/repo')).toThrow(/20 to 3600/);
   });
 
-  it('model caps: one shared cap for every provider (LLM_, with the old NEARAI_ names still read), per-agent caps, prices, pacing', () => {
+  it('model caps: one shared cap for graphs and plain SERV calls, per-agent caps, prices, pacing, graph ids', () => {
     expect(readInferenceConfig({})).toEqual({
       capUsd: 1.5,
       capFrom: 'default',
       agentCap: { usd: 0.375, calls: 240 },
-      mainPrice: null,
-      cheapPrice: null,
       servMainPrice: null,
       servCheapPrice: null,
       priceMove: 0.15,
       gapDays: 3,
       closeBudgetMs: 60_000,
       servReasoningEffort: 'none',
+      graphIds: {},
+      jevPrice: null,
+      targetCallsPerDay: 300,
+      noteHours: 168,
     });
-    // the old name is read while the new one is unset, and the new one wins
-    expect(readInferenceConfig({ NEARAI_DAILY_SPEND_CAP_USD: '2' })).toMatchObject({ capUsd: 2, capFrom: 'NEARAI_DAILY_SPEND_CAP_USD', agentCap: { usd: 0.5, calls: 240 } });
-    expect(readInferenceConfig({ NEARAI_DAILY_SPEND_CAP_USD: '2', LLM_DAILY_CAP_USD: '0.8' })).toMatchObject({ capUsd: 0.8, capFrom: 'LLM_DAILY_CAP_USD' });
-    const c = readInferenceConfig({ NEARAI_AGENT_DAILY_CAP_USD: '0.1', NEARAI_AGENT_DAILY_CALLS: '12', NEARAI_MAIN_PRICE: '0.3, 1.2', NEARAI_CHEAP_PRICE: '0.05,0.2' });
-    expect(c).toMatchObject({ agentCap: { usd: 0.1, calls: 12 }, mainPrice: { input: 0.3, output: 1.2 }, cheapPrice: { input: 0.05, output: 0.2 } });
-    const l = readInferenceConfig({ LLM_AGENT_DAILY_CAP_USD: '0.2', LLM_AGENT_DAILY_CALLS: '50', NEARAI_AGENT_DAILY_CALLS: '12', SERV_CHEAP_PRICE: '0.13,0.65', LLM_PRICE_MOVE: '0.2', LLM_DECISION_GAP_DAYS: '2', LLM_CLOSE_BUDGET_SECONDS: '30', SERV_REASONING_EFFORT: 'low' });
+    expect(readInferenceConfig({ LLM_TARGET_CALLS_PER_DAY: '150', LLM_NOTE_HOURS: '24' })).toMatchObject({ targetCallsPerDay: 150, noteHours: 24 });
+    expect(() => readInferenceConfig({ LLM_TARGET_CALLS_PER_DAY: '1.5' })).toThrow(/whole number/);
+    expect(readInferenceConfig({ LLM_DAILY_CAP_USD: '0.8' })).toMatchObject({ capUsd: 0.8, capFrom: 'LLM_DAILY_CAP_USD', agentCap: { usd: 0.2, calls: 240 } });
+    const l = readInferenceConfig({ LLM_AGENT_DAILY_CAP_USD: '0.2', LLM_AGENT_DAILY_CALLS: '50', SERV_CHEAP_PRICE: '0.13,0.65', LLM_PRICE_MOVE: '0.2', LLM_DECISION_GAP_DAYS: '2', LLM_CLOSE_BUDGET_SECONDS: '30', SERV_REASONING_EFFORT: 'low' });
     expect(l).toMatchObject({ agentCap: { usd: 0.2, calls: 50 }, servCheapPrice: { input: 0.13, output: 0.65 }, priceMove: 0.2, gapDays: 2, closeBudgetMs: 30_000, servReasoningEffort: 'low' });
-    expect(() => readInferenceConfig({ NEARAI_AGENT_DAILY_CALLS: '2.5' })).toThrow(/NEARAI_AGENT_DAILY_CALLS must be a whole number/);
+    // each graph only when its id is set; blank ones are unset
+    const g = readInferenceConfig({ GRAPH_AGENT_DAY_ID: 'gr_test_day', GRAPH_HAGGLE_ID: ' ', GRAPH_RIVAL_ENTRY_ID: 'gr_test_entry', GRAPH_JEV_PRICE: '0.1,0.4' });
+    expect(g.graphIds).toEqual({ 'agent-day': 'gr_test_day', 'rival-entry': 'gr_test_entry' });
+    expect(g.jevPrice).toEqual({ input: 0.1, output: 0.4 });
+    // the old NEAR AI names are gone: they set nothing
+    expect(readInferenceConfig({ NEARAI_DAILY_SPEND_CAP_USD: '2' })).toMatchObject({ capUsd: 1.5, capFrom: 'default' });
+    expect(() => readInferenceConfig({ LLM_AGENT_DAILY_CALLS: '2.5' })).toThrow(/LLM_AGENT_DAILY_CALLS must be a whole number/);
     expect(() => readInferenceConfig({ LLM_DAILY_CAP_USD: '-1' })).toThrow(/LLM_DAILY_CAP_USD must be a number of 0 or more/);
-    expect(() => readInferenceConfig({ NEARAI_DAILY_SPEND_CAP_USD: '-1' })).toThrow(/0 or more/);
     expect(() => readInferenceConfig({ SERV_REASONING_EFFORT: 'max' })).toThrow(/none, low, medium, high/);
-    expect(() => readInferenceConfig({ NEARAI_MAIN_PRICE: 'cheap' })).toThrow(/input,output/);
+    expect(() => readInferenceConfig({ SERV_MAIN_PRICE: 'cheap' })).toThrow(/input,output/);
+    expect(() => readInferenceConfig({ GRAPH_JEV_PRICE: 'cheap' })).toThrow(/input,output/);
   });
 
   it('LEAGUE_START (an ISO date and time with its zone) and LEAGUE_SEASON_DAYS (1 to 90) set the league; unset, the defaults', () => {

@@ -139,6 +139,10 @@ export interface AgentRow {
   modelProvider: string | null;
   modelDay: number | null;
   modelMultiplier: number | null;
+  /** The gate's state at its last model decision (agents/graph-steps.ts GateState), or null. */
+  modelState: { market: 'over' | 'even' | 'under'; cash: 'low' | 'thin' | 'ok'; stock: 'short' | 'full' | 'ok' } | null;
+  /** When a model last wrote its weekly note (real ms), or null. */
+  noteAt: number | null;
   account: string | null;
   /** The entrant registry entry of an AI farm that entered the street; null for the base cast. */
   entrant: string | null;
@@ -163,8 +167,18 @@ export interface WeekStart {
   refusals: number;
 }
 
+const parseState = (raw: unknown): AgentRow['modelState'] => {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const s = JSON.parse(raw) as AgentRow['modelState'];
+    return s && typeof s === 'object' && 'market' in s ? s : null;
+  } catch {
+    return null;
+  }
+};
+
 export const AGENT_COLUMNS =
-  'id, kind, role, name, generation, status, cash_milli, farm_id, stock, opened_day, bust_day, last_decided_day, last_brain, model_provider, model_day, model_multiplier, near_account_id, entrant_key, reasons, reflection, reflection_day, week_start';
+  'id, kind, role, name, generation, status, cash_milli, farm_id, stock, opened_day, bust_day, last_decided_day, last_brain, model_provider, model_day, model_multiplier, model_state, note_at, near_account_id, entrant_key, reasons, reflection, reflection_day, week_start';
 
 const json = <T>(v: unknown, fallback: T): T => (typeof v === 'string' ? (JSON.parse(v) as T) : ((v as T | null | undefined) ?? fallback));
 
@@ -187,6 +201,8 @@ export function toAgent(r: Record<string, unknown>): AgentRow {
     modelProvider: (r.model_provider as string | null) ?? null,
     modelDay: r.model_day === null || r.model_day === undefined ? null : num(r.model_day),
     modelMultiplier: r.model_multiplier === null || r.model_multiplier === undefined ? null : num(r.model_multiplier),
+    modelState: parseState(r.model_state),
+    noteAt: r.note_at === null || r.note_at === undefined ? null : num(r.note_at),
     account: (r.near_account_id as string | null) ?? null,
     entrant: (r.entrant_key as string | null) ?? null,
     reasons: json<AgentReason[]>(r.reasons, []),
