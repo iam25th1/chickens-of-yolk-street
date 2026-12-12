@@ -17,7 +17,7 @@
 //   npx tsx scripts/content/pack.ts [--out ~/Documents/coys-content] [--timelapse] [--timelapse-minutes 60] [--no-clip]
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import type { BrainRun } from '@coys/shared';
@@ -188,11 +188,11 @@ export async function makePack(o: { timelapse: boolean; timelapseMinutes: number
       'agent-of-the-day': star ? { run: runBrief(star), move: moveOf(star), line: lineOf(star) } : null,
       'decision-flow': flow,
       'jev-vs-market': { points: points.map((p) => ({ ...p, at: new Date(p.at).toISOString() })), calls: calls.map((c) => ({ ...c, at: new Date(c.at).toISOString() })), counts },
-      'haggle-of-the-day': haggle ? { run: runBrief(haggle.run), response: haggle.response, price: haggle.price, ask: haggle.ask, opening: haggle.opening, item: haggle.item, line: haggle.line, clip } : null,
+      'haggle-of-the-day': haggle ? { run: runBrief(haggle.run), response: haggle.response, price: haggle.price, ask: haggle.ask, opening: haggle.opening, item: haggle.item, line: haggle.line, clip: clip && { ...clip, file: clip.file && basename(clip.file) } } : null,
       'spend-vs-cap': spend,
       'code-vs-model': code,
       'strategy-notes': notes.map((x) => ({ ...x, at: new Date(x.at).toISOString() })),
-      'brain-timelapse': lapse,
+      'brain-timelapse': lapse && { ...lapse, file: lapse.file && basename(lapse.file) },
     },
     captions: captions.captions.map((c) => ({ file: c.file, characters: [...c.post].length })),
     skipped,
