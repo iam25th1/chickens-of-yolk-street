@@ -12,7 +12,7 @@
 // target. Every run is stored as a normal trace. The admin key comes from SESSION_SECRET in Pier's env
 // for yolkstreet and the port from its PORT; neither is printed.
 //
-//   npm run graph-burst [-- --decisions 10 --notes 3 --replays 3]
+//   npm run graph-burst [-- --decisions 10 --notes 3 --replays 3 --no-entry]
 import { createHmac } from 'node:crypto';
 import { pierEnv } from './lib/pier-env';
 
@@ -48,7 +48,7 @@ console.log(`graph burst: asking the live server on this machine (decisions ${op
 const res = await fetch(`http://127.0.0.1:${port}/api/admin/graph-burst`, {
   method: 'POST',
   headers: { 'content-type': 'application/json', 'x-coys-admin': key },
-  body: JSON.stringify({ decisions: opt('--decisions', 10), notes: opt('--notes', 3), replays: opt('--replays', 3) }),
+  body: JSON.stringify({ decisions: opt('--decisions', 10), notes: opt('--notes', 3), replays: opt('--replays', 3), entry: !args.includes('--no-entry') }),
   signal: AbortSignal.timeout(15 * 60_000),
 });
 if (!res.ok) throw new Error(`the server answered ${res.status}`);

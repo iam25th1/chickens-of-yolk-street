@@ -325,6 +325,27 @@ describe('a manual graph burst', () => {
     await s.db.close();
   });
 
+  it('a replay sends the per-unit ask the player made, from the won deal\'s total', async () => {
+    const graphCalls: { graph: string; body: Record<string, unknown> }[] = [];
+    const graphs = new GraphClient({ apiKey: 'serv-test-key', ids: { 'haggle-round': IDS['haggle-round'] }, fetchImpl: graphFetch({ 'haggle-round': counterAnswer }, graphCalls) });
+    const t = await makeGame({ cast: true, seed: 5, graphs });
+    const { farmId } = await t.game.ensurePlayer('dev', 'device-replay', 'Rita');
+    const [agent] = await t.db.query("SELECT id FROM agents WHERE role = 'buyer' AND status = 'open' LIMIT 1");
+    // a standing contract won at 2.375 a unit, 20 a day for 7 days: 332.5 coins in all
+    await t.db.query(
+      `INSERT INTO cards (id, farm_id, agent_id, kind, day, arrive_at_ms, status, round, offer_milli, reserve_milli, side, qty, grade, days, line, outcome_milli)
+       VALUES ('won-1', $1, $2, 'standing-contract', 1, 0, 'won', 1, 2300, 2400, 'agent_buys', 20, 'any', 7, '', 332500)`,
+      [farmId, agent?.id],
+    );
+    const report = await t.game.graphBurst({ decisions: 0, notes: 0, replays: 3, entry: false });
+    expect(report.runs).toMatchObject([{ graph: 'haggle-round', path: 'graph', applied: 'not applied (manual replay)' }]);
+    const sent = JSON.parse(String(graphCalls.find((c) => c.graph === 'haggle-round')?.body.instructions)) as { ask: number; opening: number; round: number };
+    expect(sent).toMatchObject({ ask: 2.38, opening: 2.3, round: 0 });
+    // the card itself is untouched
+    expect((await t.db.query("SELECT status, offer_milli FROM cards WHERE id = 'won-1'"))[0]).toMatchObject({ status: 'won' });
+    await t.db.close();
+  }, 60_000);
+
   it('a burst stays under the day\'s decision target', async () => {
     const s = await setup({ answers: { 'agent-day': offerAnswer } });
     const budget = new InferenceBudget(s.db, 1.5, () => Date.UTC(2026, 11, 11, 12), { usd: 1 }, 1);
