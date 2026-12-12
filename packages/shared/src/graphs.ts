@@ -14,10 +14,8 @@ export type Effort = 'minimal' | 'low' | 'medium' | 'high';
 
 /** The decision model: every decision step runs on Jev, whatever model the graph has. */
 export const JEV_MODEL = 'jev-latest';
-/** The small, cheap model for constrained agent steps (USD 0.13 in, 0.65 out per million tokens). */
+/** The model every agent step runs on, at low effort, as the console runs them (USD 0.13 in, 0.65 out per million tokens). */
 export const SMALL_MODEL = 'gpt-6-luna';
-/** The larger model, for the weekly strategy note only (USD 1 in, 6 out per million tokens). */
-export const LARGE_MODEL = 'gpt-5.4-mini';
 
 export interface GraphNode {
   id: string;
@@ -125,7 +123,7 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         type: 'agent',
         label: 'FILL NUMBERS',
         model: SMALL_MODEL,
-        effort: 'minimal',
+        effort: 'low',
         does: "Fills price and quantity inside the script's bounds and writes one public line in the agent's voice.",
         why: 'Needs a voice and a little judgement inside hard bounds: a small, cheap model.',
         col: 5,
@@ -188,7 +186,7 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         type: 'agent',
         label: 'COUNTER',
         model: SMALL_MODEL,
-        effort: 'minimal',
+        effort: 'low',
         does: 'Only on COUNTER: a counter price and one line in character.',
         why: 'A short line in a voice: a small model, and only when needed.',
         col: 2,
@@ -234,10 +232,10 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         id: 'strategy',
         type: 'agent',
         label: 'STRATEGY NOTE',
-        model: LARGE_MODEL,
+        model: SMALL_MODEL,
         effort: 'low',
         does: 'Writes the strategy note for next week, in character.',
-        why: 'The one open-ended step: the larger model, once a week per agent.',
+        why: 'The one open-ended step, once a week per agent: the small model at low effort writes it well enough, and the next step checks it.',
         col: 1,
         row: 0,
       },
@@ -246,7 +244,7 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         type: 'agent',
         label: 'QUALITY CHECK',
         model: SMALL_MODEL,
-        effort: 'minimal',
+        effort: 'low',
         does: "Checks the note against the agent's personality and the game's rules, and fixes it if needed.",
         why: 'A constrained check: a small model.',
         col: 2,

@@ -22,7 +22,7 @@ steps run as code needs live graph runs, so refresh the kit with `npm run graph-
 
 > 3b/ And most days never reach a model at all: the graph's own skip check runs in the game first, so an agent whose market, cash and stock did not change holds on its rules. Under 300 model-backed decisions a real day across every agent.
 
-> 4/ weekly-strategy writes each agent's note for next week on a larger model and checks it on a small one; rival-entry decides when a new AI farm opens. Every run is recorded step by step, and the page lights up the exact path each decision took.
+> 4/ weekly-strategy writes each agent's note for next week and checks it, both on gpt-6-luna at low effort; rival-entry decides when a new AI farm opens. Every run is recorded step by step, and the page lights up the exact path each decision took.
 
 > 5/ If a graph fails, a plain SERV call decides; if that fails, the agent's own rules. One hard cap covers it all: [cap] USD a day. Graph designs and prompts: [REPO LINK]/tree/main/docs/graphs
 

@@ -2,7 +2,7 @@
 flowchart LR
   margin["MARGIN<br/>code, no model"]:::script
   respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
-  counter("COUNTER<br/>gpt-6-luna, effort minimal"):::agent
+  counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
   clamp["CLAMP<br/>code, no model"]:::script
   margin --> respond
   respond -->|COUNTER| counter

@@ -127,7 +127,7 @@ export function brainFixture(day: number): TraceDraft[] {
       why: 'the week is up',
       steps: [
         s('week_summary', 'script', 'cash -38 (BAD), deal rate 0.4'),
-        s('strategy', 'agent', '"A glutted week cost us. Next week we bid lower on whites and fill only big orders."', { model: 'gpt-5.4-mini', usd: 0.0009 }),
+        s('strategy', 'agent', '"A glutted week cost us. Next week we bid lower on whites and fill only big orders."', { model: 'gpt-6-luna', usd: 0.0004 }),
         s('quality', 'agent', 'PASS', { pick: 'PASS' }),
         s('store_note', 'script', '86 chars'),
       ],

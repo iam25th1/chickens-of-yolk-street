@@ -6,6 +6,6 @@ An agent's strategy note for next week, from last week's numbers. 4 nodes: 2 scr
 | Step | Node | Type | Model | What it does | Why this type |
 | --- | --- | --- | --- | --- | --- |
 | 1 | WEEK SUMMARY (`week_summary`) | Script | none (code) | Sums the week: cash change, sales, margin, debts, deals, refusals and rivals busted. | Sums and differences: code. |
-| 2 | STRATEGY NOTE (`strategy`) | Agent | `gpt-5.4-mini`, effort low | Writes the strategy note for next week, in character. | The one open-ended step: the larger model, once a week per agent. |
-| 3 | QUALITY CHECK (`quality`) | Agent | `gpt-6-luna`, effort minimal | Checks the note against the agent's personality and the game's rules, and fixes it if needed. | A constrained check: a small model. |
+| 2 | STRATEGY NOTE (`strategy`) | Agent | `gpt-6-luna`, effort low | Writes the strategy note for next week, in character. | The one open-ended step, once a week per agent: the small model at low effort writes it well enough, and the next step checks it. |
+| 3 | QUALITY CHECK (`quality`) | Agent | `gpt-6-luna`, effort low | Checks the note against the agent's personality and the game's rules, and fixes it if needed. | A constrained check: a small model. |
 | 4 | STORE NOTE (`store_note`) | Script | none (code) | Validates the length and fields and returns the note to store. | A format check: code. |
