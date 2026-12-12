@@ -35,6 +35,15 @@ const env = await pierEnv();
 if (!env.SESSION_SECRET) throw new Error('the yolkstreet project has no SESSION_SECRET in Pier');
 const key = createHmac('sha256', env.SESSION_SECRET).update('coys-admin-graph-burst').digest('hex');
 const port = env.PORT ?? '7570';
+// start just after a day opens: the runs then finish before the close gathers its own decisions (about
+// 70 s before the day ends) and never share that close's model time
+const clockNow = async () => ((await (await fetch(`http://127.0.0.1:${port}/api/market`)).json()) as { clock: { dayStartedAt: number; dayLengthMs: number; serverNow: number } }).clock;
+const c0 = await clockNow();
+if (c0.serverNow - c0.dayStartedAt > 8_000) {
+  const wait = c0.dayStartedAt + c0.dayLengthMs - c0.serverNow + 4_000;
+  console.log(`graph burst: waiting ${Math.round(wait / 1000)} s for the next day to open`);
+  await new Promise((r) => setTimeout(r, wait));
+}
 console.log(`graph burst: asking the live server on this machine (decisions ${opt('--decisions', 10)}, notes ${opt('--notes', 3)}, replays ${opt('--replays', 3)})...`);
 const res = await fetch(`http://127.0.0.1:${port}/api/admin/graph-burst`, {
   method: 'POST',
