@@ -41,6 +41,7 @@ import { toBrainRun } from '../../apps/server/src/game/graph-runs';
 import { CURSOR, H, W, Recorder, counter, endTour, makeCtx, openCard, openFarm, type Ctx } from '../demo-video/capture';
 import { REPO, demoDatabase, startLocal, type LocalServer } from '../demo-video/local';
 import { LATE_FARM } from '../demo-video/names';
+import { flashCheck, lumas, settled } from './frames';
 
 const args = process.argv.slice(2);
 const opt = (name: string, fallback: string) => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? fallback) : fallback);
@@ -288,53 +289,6 @@ async function tracesBetween(db: Db, from: number, to: number): Promise<unknown[
   return rows.map((r) => scrub(toBrainRun(r)));
 }
 
-/** Each frame's mean luma (0 to 255), from one ffmpeg pass over the frames. */
-function lumas(dir: string, files: string[]): number[] | null {
-  writeFileSync(join(dir, 'luma.txt'), files.map((f) => `file '${f}'\nduration 0.0333`).join('\n'));
-  const r = spawnSync('ffmpeg', ['-v', 'error', '-f', 'concat', '-safe', '0', '-i', 'luma.txt', '-fps_mode', 'passthrough', '-vf', 'scale=160:90:flags=area,format=gray', '-f', 'rawvideo', '-'], { cwd: dir, maxBuffer: 1 << 30 });
-  const px = 160 * 90;
-  const n = Math.floor((r.stdout?.length ?? 0) / px);
-  if (r.status !== 0 || Math.abs(n - files.length) > 1) return null;
-  return files.map((_, i) => {
-    const frame = r.stdout.subarray(Math.min(i, n - 1) * px, (Math.min(i, n - 1) + 1) * px);
-    let sum = 0;
-    for (const v of frame) sum += v;
-    return sum / px;
-  });
-}
-
-/**
- * The frames to keep, as scripts/demo-video/build.py keeps them: a frame Chrome sent half painted (a
- * single frame much darker or brighter than both neighbours, or a short run away from a steady frame
- * and back) is left out and the frame before it held for its time. A change to somewhere new is kept.
- */
-export function settled(values: number[], spike = 0.12, back = 0.04, runMax = 8): number[] {
-  const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(a, b, 1e-6);
-  const keep: number[] = [];
-  let i = 0;
-  const n = values.length;
-  while (i < n) {
-    keep.push(i);
-    const a = values[i] as number;
-    const j = i + 1;
-    if (j < n && rel(values[j] as number, a) > spike) {
-      const up = (values[j] as number) > a;
-      let m = j;
-      while (m < n && m - j < runMax && (values[m] as number) > a === up && rel(values[m] as number, a) > back) m++;
-      if (m < n && m - j < runMax && rel(values[m] as number, a) <= back) {
-        i = m;
-        continue;
-      }
-      if (j + 1 < n && rel(values[j + 1] as number, values[j] as number) > spike && (values[j] as number) > a === (values[j] as number) > (values[j + 1] as number)) {
-        i = j + 1;
-        continue;
-      }
-    }
-    i++;
-  }
-  return keep;
-}
-
 /** The frames as Chrome painted them, at their own times (half-painted ones left out), to a 30 fps H.264 file. */
 function encode(scene: string): { mp4: string; seconds: number } | null {
   const dir = join(FRAMES, scene);
@@ -355,12 +309,6 @@ function encode(scene: string): { mp4: string; seconds: number } | null {
   const mp4 = join(CLIPS, `${scene}.mp4`);
   const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', 'frames.txt', '-vf', `fps=30,scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', mp4], { cwd: dir, stdio: 'inherit' });
   return r.status === 0 ? { mp4, seconds: clip.duration } : null;
-}
-
-function flashCheck(mp4: string): { pass: boolean; detail: string } {
-  const py = existsSync(join(homedir(), '.coys/demo/venv/bin/python')) ? join(homedir(), '.coys/demo/venv/bin/python') : 'python3';
-  const r = spawnSync(py, [join(REPO, 'scripts/demo-video/flashcheck.py'), mp4], { encoding: 'utf8' });
-  return { pass: r.status === 0, detail: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' ') };
 }
 
 async function main(): Promise<void> {
