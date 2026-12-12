@@ -55,9 +55,24 @@ The newest `~/.coys/backups` dump is restored into a local database named `coys_
 (`CONTENT_DEMO_DATABASE_URL` for another; the name must contain "demo" and the host must be this
 machine), seeded with `scripts/demo-video/seed.ts`, and served by the built game
 (`apps/server/dist`) with `DEMO_MODE=1`, chain writes off and no model keys. The card is inserted
-there and arrives by the game's own delivery. Nothing touches the live game or its database.
+there and arrives by the game's own delivery. Its price box is set to the player's real counter from
+the trace (the box steps by 2% of the offer, so the card's own price state is set on the local copy)
+and read back: the box, the COUNTER button and the banner show the same price, and `pack.json` keeps
+what the screen showed (`clip.priceBox`). Nothing touches the live game or its database.
 
 ## The schedule
+
+The schedule runs from its own checkout of main, `~/.coys/content-runner` on the Pier host, so the
+working copy (`~/.coys/work`) can change branches without touching the packs. Set it up, or bring
+it up to date, with:
+
+```
+git clone --branch main https://github.com/iam25th1/chickens-of-yolk-street.git ~/.coys/content-runner   # once
+git -C ~/.coys/content-runner pull --ff-only                                                             # later
+cd ~/.coys/content-runner && npm ci --ignore-scripts && npm run build
+```
+
+Then, from the runner:
 
 ```
 npm run content -- --timelapse                        # pack 1, now (about an hour, for the timelapse)
@@ -66,7 +81,8 @@ npm run content:schedule -- status
 ```
 
 `install` writes the launchd user agent `com.25th.coys-content` (`~/Library/LaunchAgents`), which
-runs `scripts/content/schedule.ts run` from this working copy at the planned times: every 6 hours
+runs `scripts/content/schedule.ts run` from the checkout `install` was run from (its node, tsx,
+scripts and built game) at the planned times: every 6 hours
 after pack 1, 8 packs in all, the last with the timelapse. After the last pack it removes its plist
 and boots itself out. It starts nothing but its own pack run and touches no other process. Its log is
 `~/.coys/logs/content.log`; its state is `~/.coys/content-schedule.json`.

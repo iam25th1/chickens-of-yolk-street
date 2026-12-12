@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import type { AgentKind, CardKind } from '@coys/shared';
 import { lineFor } from '../../apps/server/src/agents/cast';
 import { openDb } from '../../apps/server/src/db/db';
@@ -28,6 +28,45 @@ export interface ClipResult {
   flash: { pass: boolean; detail: string } | null;
   note: string;
   timeline: { t: number; what: string }[];
+  /** what the card's price box and COUNTER button showed on screen, read back after it was set to the player's counter */
+  priceBox?: { shown: string | null; button: string | null; matches: boolean };
+}
+
+/**
+ * The open card's price box set to the player's real counter. The box steps by 2% of the offer, so a
+ * counter such as 76.50 cannot be reached by clicking: the card's own price state (React's, on the
+ * local copy only) is set to the counter, so the box and the COUNTER button both show it. Reads both
+ * back from the screen.
+ */
+export async function setPriceBox(page: Page, milli: number): Promise<{ shown: string | null; button: string | null; matches: boolean }> {
+  const done = await page.evaluate((target) => {
+    type Hook = { memoizedState?: unknown; queue?: { dispatch?: (v: number) => void } | null; next?: Hook | null };
+    type Fiber = { memoizedState?: Hook | null; return?: Fiber | null };
+    type El = { textContent: string | null };
+    const doc = (globalThis as unknown as { document: { querySelectorAll(sel: string): Iterable<El> } }).document;
+    const box = [...doc.querySelectorAll('[data-ui="modal"] .chip.on')].find((e) => /^\s*[0-9.]+\s*$/.test(e.textContent ?? ''));
+    if (!box) return false;
+    const shown = Math.round(Number((box.textContent ?? '').trim()) * 1000);
+    const key = Object.keys(box).find((k) => k.startsWith('__reactFiber$'));
+    let f = key ? ((box as unknown as Record<string, Fiber>)[key] ?? null) : null;
+    while (f) {
+      let h = f.memoizedState ?? null;
+      while (h && typeof h === 'object') {
+        if (h.memoizedState === shown && typeof h.queue?.dispatch === 'function') {
+          h.queue.dispatch(target);
+          return true;
+        }
+        h = h.next ?? null;
+      }
+      f = f.return ?? null;
+    }
+    return false;
+  }, milli);
+  await pause(150);
+  const want = (milli / 1000).toFixed(2);
+  const shown = await page.locator('[data-ui="modal"] .chip.on >> visible=true').first().innerText().catch(() => null);
+  const button = await page.locator('[data-ui="modal"] [data-tour="counter"] >> visible=true').first().innerText().catch(() => null);
+  return { shown: shown?.trim() ?? null, button: button?.trim() ?? null, matches: done && shown?.trim() === want && Boolean(button?.includes(want)) };
 }
 
 /** The card the haggle was about, from the trace's item ("1 standard bags of feed", "50 any eggs", "3 hens"). */
@@ -100,6 +139,7 @@ export async function haggleClip(h: Haggle, outFile: string, work: string): Prom
   let tCard: number;
   let duration = 0;
   let cardBox: { x: number; y: number; w: number; h: number } | null = null;
+  let priceBox: ClipResult['priceBox'];
   try {
     const [agent] = await db.query("SELECT id, kind FROM agents WHERE name = $1 ORDER BY (status = 'open') DESC LIMIT 1", [h.run.agent]);
     const [farm] = await db.query('SELECT id FROM farms WHERE name = $1', [LATE_FARM]);
@@ -145,6 +185,8 @@ export async function haggleClip(h: Haggle, outFile: string, work: string): Prom
     // the graph lights on the right while the card waits: four steps, then the card opens
     await c.hold(7200);
     if (!(await openCard(c, word))) return { file: null, seconds: 0, flash: null, note: 'the recreated card did not arrive on the local copy', timeline };
+    // the player's real counter in the price box, before the zoom shows the card
+    priceBox = await setPriceBox(c.page, Math.round(h.ask * 1000));
     tCard = tArrive + 7.2;
     await c.hold(500);
     // where the open card sits: the composite zooms it so its words read on a phone
@@ -199,5 +241,12 @@ export async function haggleClip(h: Haggle, outFile: string, work: string): Prom
     rmSync(outFile, { force: true });
     return { file: null, seconds: duration, flash, note: 'the clip failed the flash check, so it is left out', timeline };
   }
-  return { file: outFile, seconds: duration, flash, note: 'recreated on the local copy; the right half is the real trace', timeline };
+  return {
+    file: outFile,
+    seconds: duration,
+    flash,
+    note: `recreated on the local copy; the price box ${priceBox?.matches ? `shows the player's counter ${h.ask.toFixed(2)}` : 'could not be set to the player\'s counter'}; the right half is the real trace`,
+    timeline,
+    priceBox,
+  };
 }
