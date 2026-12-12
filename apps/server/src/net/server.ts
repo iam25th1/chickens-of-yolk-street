@@ -90,7 +90,7 @@ const devLoginBody = z.object({ name: displayName.optional(), deviceId: z.string
 /** The hello a guest sends: its session is the guest cookie, which the page cannot read. */
 export const GUEST_HELLO = 'guest';
 /** The demo session: a new farm (which gets a generated name and asks for one), or an existing farm by its name. */
-const burstBody = z.strictObject({ decisions: z.number().int().min(0).max(20).optional(), notes: z.number().int().min(0).max(5).optional(), replays: z.number().int().min(0).max(5).optional() });
+const burstBody = z.strictObject({ decisions: z.number().int().min(0).max(20).optional(), notes: z.number().int().min(0).max(5).optional(), replays: z.number().int().min(0).max(5).optional(), entry: z.boolean().optional() });
 const demoLoginBody = z.object({ farm: z.string().min(1).max(40) }).strict();
 // An email sign-in never names the farm: `name` is accepted from older clients and ignored. The
 // email-name guard is the SHA-256 of the email name's letters and digits, and their count.

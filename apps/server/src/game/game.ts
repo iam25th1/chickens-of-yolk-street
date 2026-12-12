@@ -1513,7 +1513,7 @@ export class Game {
    * tagged MANUAL REPLAY and never applied. Past the gate's timing and the fair share's release; under
    * the daily cap and the day's decision target.
    */
-  async graphBurst(o: { decisions?: number; notes?: number; replays?: number } = {}): Promise<BurstReport> {
+  async graphBurst(o: { decisions?: number; notes?: number; replays?: number; entry?: boolean } = {}): Promise<BurstReport> {
     const graphs = this.brain.graphs;
     if (!graphs) throw new Error('no graphs are configured');
     const t0 = this.now();
@@ -1573,7 +1573,7 @@ export class Game {
       notes.push(`${p.agent.name}: weekly note stored (${r.brain})`);
     }
     // rival-entry: one check on the live signals
-    const entryInput = await entryCandidate(ctx, Math.floor(this.rng() * 1e6), true);
+    const entryInput = o.entry === false ? null : await entryCandidate(ctx, Math.floor(this.rng() * 1e6), true);
     if (entryInput) {
       const verdict = await entryVerdict(entryInput, this.brain, true);
       if (verdict) {
@@ -1584,13 +1584,19 @@ export class Game {
         );
       }
     }
-    // haggle-round: the most recent real player counters from history, replayed and never applied
-    const counters = await this.db.query(
+    // haggle-round: the most recent real player counters from history, replayed and never applied. A won
+    // haggle keeps the player's ask only inside the deal's total: per unit, that is the total over the
+    // quantity (and the days, for a standing contract), exact when the whole quantity traded; a card whose
+    // per-unit ask is not a plausible price for it is passed over
+    const won = await this.db.query(
       `SELECT c.*, a.id AS a_id, a.kind AS a_kind, a.name AS a_name, a.entrant_key AS a_entrant FROM cards c JOIN farms f ON f.id = c.farm_id JOIN agents a ON a.id = c.agent_id
-       WHERE f.owner_kind = 'player' AND c.round > 0 AND c.status = 'won' AND c.outcome_milli IS NOT NULL AND c.side <> 'none' ORDER BY c.day DESC LIMIT $1`,
-      [o.replays ?? 3],
+       WHERE f.owner_kind = 'player' AND c.round > 0 AND c.status = 'won' AND c.outcome_milli IS NOT NULL AND c.side <> 'none' AND c.qty > 0 ORDER BY c.day DESC LIMIT 40`,
     );
-    for (const r of counters) {
+    const counters = won
+      .map((r) => ({ r, askMilli: num(r.outcome_milli) / (num(r.qty) * (r.kind === 'standing-contract' ? Math.max(1, num(r.days ?? 1)) : 1)) }))
+      .filter(({ r, askMilli }) => askMilli >= num(r.offer_milli) * 0.5 && askMilli <= num(r.offer_milli) * 2)
+      .slice(0, o.replays ?? 3);
+    for (const { r, askMilli } of counters) {
       const kind = r.a_kind as AgentKind;
       const entrant = (r.a_entrant as string | null) ?? null;
       const p = personalityFor(kind, entrant);
@@ -1607,7 +1613,7 @@ export class Game {
             item: `${num(r.qty)} ${String(r.grade ?? r.tier ?? '')} ${what}`.replace(/\s+/g, ' ').trim(),
             opening: Math.round(num(r.offer_milli) / 10) / 100,
             floor: Math.round(num(r.reserve_milli) / 10) / 100,
-            ask: Math.round(num(r.outcome_milli) / 10) / 100,
+            ask: Math.round(askMilli / 10) / 100,
             round: Math.max(0, num(r.round) - 1),
             maxRounds: ECONOMY.haggle.maxRounds,
             maxAskStretch: ECONOMY.haggle.maxAskStretch,
