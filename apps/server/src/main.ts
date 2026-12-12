@@ -17,7 +17,7 @@ import { FeatherRenderer } from './chain/feather-image';
 import { openDb } from './db/db';
 import { describeEnv, readConfig, readInferenceConfig } from './env';
 import { Game } from './game/game';
-import { createGameServer, DRAIN } from './net/server';
+import { adminKeyFor, createGameServer, DRAIN } from './net/server';
 import { redactEmails } from './redact';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
@@ -107,6 +107,8 @@ const server = createGameServer({
   settlementMode: chain.mode,
   dbKind: db.kind,
   pingDb: () => db.query('SELECT 1'),
+  // the manual graph burst only with a real SESSION_SECRET (a random one would lock it out anyway)
+  adminKey: config.sessionSecretEphemeral ? null : adminKeyFor(config.sessionSecret),
   log,
 });
 

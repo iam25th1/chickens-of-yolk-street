@@ -16,6 +16,11 @@
 //
 //   npx tsx scripts/graph-media/clips.ts [--out ~/Documents/coys-graphs-media] [--prepare [--backup <dump>]]
 //        [--models] [--only market-reasons,day-close,...] [--short-seconds 40] [--entry-days 12] [--keep-frames]
+//        [--bust-rival]
+//
+// --bust-rival  for the rival-entry clip on the local copy only: right after a close, the poorest open AI
+//               rival's coins go to zero, so the game busts it at the next close and a new AI farm can
+//               enter by the game's own rule (the clip's sidecar notes it).
 //
 // --prepare   restores the newest ~/.coys/backups dump (or --backup) into the local copy, then runs
 //             scripts/demo-video/seed.ts and warm.ts on it (DEMO_DATABASE_URL, default
@@ -43,6 +48,9 @@ const CLIPS = join(OUT, 'clips');
 const FRAMES = join(OUT, 'clips', '.frames');
 const ONLY = opt('--only', '').split(',').filter(Boolean);
 const SHORT_SECONDS = Number(opt('--short-seconds', '40'));
+const BUST_RIVAL = args.includes('--bust-rival');
+/** The local copy, for the rival-entry clip's set-up. */
+let localDb: Db | null = null;
 const ENTRY_DAYS = Number(opt('--entry-days', '12'));
 process.env.DEMO_DATABASE_URL ??= `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:5432/coys_graphs_demo`;
 const DB_URL = demoDatabase(process.env.DEMO_DATABASE_URL);
@@ -170,6 +178,20 @@ const SCENES: Record<string, { days: 'short' | 'long'; run: Scene }> = {
       await endTour(c);
       await market(c, 'farms');
       c.rec.begin('rival-entry');
+      if (BUST_RIVAL && localDb) {
+        // right after a close, so no close is writing the farm: the poorest open AI rival's coins go to zero
+        // on the local copy; the game busts it at the next close, and what follows (the rival-entry graph,
+        // the entry rule, the new farm) is the game's own
+        const day0 = (await clockOf(server)).day;
+        for (let i = 0; i < 120 && (await clockOf(server)).day === day0; i++) await pause(500);
+        const [rival] = await localDb.query(
+          `SELECT a.name, a.farm_id FROM agents a JOIN farms f ON f.id = a.farm_id WHERE a.status = 'open' AND a.role = 'rival' AND f.bust_day IS NULL ORDER BY f.cash_milli LIMIT 1`,
+        );
+        if (rival) {
+          await localDb.query('UPDATE farms SET cash_milli = 0 WHERE id = $1', [rival.farm_id]);
+          c.rec.act('setup', `${String(rival.name)}'s coins set to 0 on the local copy: it goes bust at the next close`);
+        }
+      }
       const seen = lines.length;
       const t = Date.now();
       // up to --entry-days short days for a rival to go bust or the street to run short, and a new AI farm to enter
@@ -343,6 +365,7 @@ async function main(): Promise<void> {
   mkdirSync(FRAMES, { recursive: true });
   const env = modelEnv();
   const db = await openDb(DB_URL);
+  localDb = db;
   const order = ONLY.length ? ONLY : Object.keys(SCENES);
   const results: string[] = [];
   let browser: Browser | null = null;

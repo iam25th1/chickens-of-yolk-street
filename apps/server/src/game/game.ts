@@ -68,8 +68,13 @@ import {
   type Settlement,
   GRAPH_NAMES,
   type BrainPage,
+  type BrainPath,
+  type BrainStep,
   type GraphName,
+  type NodeType,
 } from '@coys/shared';
+import type { AgentContext } from '../agents/decision';
+import { DEFAULT_GATE, agentDayInput, entrySignals, readSnapshot, skipCheck } from '../agents/graph-steps';
 import { num, type Db, type Queryable } from '../db/db';
 import { migrate } from '../db/migrations';
 import { DecisionCache, MODE_WINDOW_DAYS, aiModeOf, decide, entryVerdict, haggleCounter, reflect, spendLine, type BrainOptions, type DecisionResult, type Tokens } from '../agents/brain';
@@ -114,6 +119,7 @@ import {
   spend,
   toAgent,
   toFarm,
+  type AgentRow,
   type Ctx,
   type Farm,
   type Outbound,
@@ -149,6 +155,26 @@ const HEN_LOOK_ODDS = {
   comb: { default: 55, spiky: 15, mohawk: 15, nub: 15 },
   accessory: { none: 70, tophat: 10, bowtie: 10, shades: 10 },
 } as const;
+
+/** One run of a manual graph burst, as stored. */
+export interface BurstRun {
+  graph: GraphName;
+  agent: string;
+  path: BrainPath;
+  steps: { script: number; decision: number; agent: number };
+  tokens: { prompt: number; completion: number };
+  usd: number;
+  ms: number;
+  outcome: string;
+  applied: string;
+}
+
+export interface BurstReport {
+  day: number;
+  runs: BurstRun[];
+  notes: string[];
+  usage: { callsBefore: number; callsAfter: number; target: number; spendBefore: number; spendAfter: number; capUsd: number };
+}
 
 export interface GameOptions {
   db: Db;
@@ -241,6 +267,10 @@ export class Game {
   private gathering: { day: number; promise: Promise<Gathered[] | null> } | null = null;
   /** The rival-entry graph's verdict for the coming close, gathered with the decisions. */
   private entry: { day: number; enter: boolean; entrant: string | null } | null = null;
+  /** Decisions a manual graph burst made outside a close: the next close applies each as that agent's decision. */
+  private burstQueue = new Map<string, { result: DecisionResult; multiplier: number }>();
+  /** A manual burst's rival-entry verdict, for the next close (the entry rule still decides there). */
+  private burstEntry: { enter: boolean; entrant: string | null } | null = null;
   /** When old traces were last dropped (real ms). */
   private prunedAt = -Infinity;
   /** Decisions, reflections and model calls (by tier, with their tokens), for reports and tests. */
@@ -1403,6 +1433,13 @@ export class Game {
     chain.beginClose();
     try {
       for (const agent of agents) {
+        // a manual burst already decided this agent's day: applied as it is, no second call
+        const queued = this.burstQueue.get(agent.id);
+        if (queued) {
+          this.burstQueue.delete(agent.id);
+          out.push({ agentId: agent.id, result: queued.result, multiplier: queued.multiplier, reflection: null, firstWeek: null });
+          continue;
+        }
         const c = await buildContext(ctx, agent, history, num(auction?.n), street);
         const due = await weekToReflect(ctx, agent);
         let reflection: Gathered['reflection'] = null;
@@ -1418,7 +1455,10 @@ export class Game {
       }
       // a new AI farm may enter at this close: the rival-entry graph decides when it can (read only here)
       this.entry = null;
-      if (this.withEntrants && this.brain.graphs?.configured('rival-entry')) {
+      if (this.burstEntry) {
+        this.entry = { day: ctx.day, ...this.burstEntry };
+        this.burstEntry = null;
+      } else if (this.withEntrants && this.brain.graphs?.configured('rival-entry')) {
         const input = await entryCandidate(ctx, Math.floor(this.rng() * 1e6));
         const verdict = input ? await entryVerdict(input, this.brain) : null;
         if (verdict) this.entry = { day: ctx.day, enter: verdict.enter, entrant: verdict.entrant };
@@ -1461,6 +1501,147 @@ export class Game {
   /** The public Agent Brain page: the latest decisions with their traces, and today's totals. */
   async brainPage(): Promise<BrainPage> {
     return brainPage(this.db, { now: this.now(), capUsd: this.brain.budget.capUsd, target: this.brain.budget.target, mode: await this.aiMode(), configured: this.brain.graphs?.configuredNames() ?? [] });
+  }
+
+  /**
+   * A manual graph burst (scripts/graph-burst.ts, for footage): real runs now, through the graphs,
+   * stored as normal traces. agent-day for `decisions` open agents, picked so the set can reach
+   * SELL, BUY_FEED, OFFER and HOLD (each decision is applied by the next close, as a normal one);
+   * weekly-strategy for `notes` agents on their week so far (stored as their note now); one
+   * rival-entry check on the live signals (its verdict goes to the next close, where the entry rule
+   * still decides); and haggle-round on the `replays` most recent real player counters from history,
+   * tagged MANUAL REPLAY and never applied. Past the gate's timing and the fair share's release; under
+   * the daily cap and the day's decision target.
+   */
+  async graphBurst(o: { decisions?: number; notes?: number; replays?: number } = {}): Promise<BurstReport> {
+    const graphs = this.brain.graphs;
+    if (!graphs) throw new Error('no graphs are configured');
+    const t0 = this.now();
+    const before = await this.brain.budget.usage();
+    const ctx = this.makeCtx(this.db);
+    const agents = await openAgents(ctx);
+    const history = (await this.db.query('SELECT day, supply, multiplier FROM market_days WHERE closed_at IS NOT NULL ORDER BY day DESC LIMIT 7'))
+      .map((r): MarketDay => ({ day: num(r.day), supply: num(r.supply), multiplier: num(r.multiplier) }))
+      .reverse();
+    const [today] = await this.db.query('SELECT supply, multiplier FROM market_days WHERE day = $1', [ctx.day]);
+    history.push({ day: ctx.day, supply: num(today?.supply ?? 0), multiplier: num(today?.multiplier ?? 1) });
+    const [auction] = await this.db.query(`SELECT count(*) AS n FROM hens WHERE status = 'auction'`);
+    const street = await streetView(ctx);
+    const applied = new Map<string, string>();
+    const notes: string[] = [];
+    // agent-day: the moves each agent may make today, and whether something meaningful changed for it
+    const pool: { agent: AgentRow; c: AgentContext; allowed: string[]; go: boolean }[] = [];
+    for (const agent of agents) {
+      const c = await buildContext(ctx, agent, history, num(auction?.n), street);
+      const input = agentDayInput(c, { lastModelMultiplier: agent.modelMultiplier, lastModelDay: agent.modelDay, lastModelState: agent.modelState });
+      const snap = readSnapshot(input);
+      pool.push({ agent, c, allowed: snap.allowed, go: !skipCheck(input, snap, DEFAULT_GATE).skip });
+    }
+    // a changed agent first (its graph's own skip check lets it through), one for each move, then the most varied kinds
+    const picked: typeof pool = [];
+    const take = (p: (typeof pool)[number] | undefined) => p && !picked.includes(p) && picked.length < (o.decisions ?? 10) && picked.push(p);
+    const ranked = [...pool].sort((a, b) => Number(b.go) - Number(a.go));
+    take(ranked.find((p) => p.allowed.includes('OFFER') && p.c.agent.role === 'buyer'));
+    take(ranked.find((p) => p.allowed.includes('OFFER')));
+    take(ranked.find((p) => p.allowed.includes('BUY_FEED') && p.c.agent.role === 'rival'));
+    take(ranked.find((p) => p.allowed.includes('SELL') && p.c.agent.role === 'rival'));
+    take(ranked.find((p) => p.allowed.includes('SELL') && p.c.agent.role === 'supplier'));
+    for (const p of ranked) if (!picked.some((x) => x.agent.kind === p.agent.kind)) take(p);
+    for (const p of ranked) take(p);
+    for (const p of picked) {
+      const result = await decide(p.c, this.brain, { lastModelMultiplier: p.agent.modelMultiplier, lastModelDay: p.agent.modelDay, lastModelState: p.agent.modelState, burst: true });
+      if (result.brain === 'rules' && !result.fallback) {
+        notes.push(`${p.agent.name}: no model was asked (the cap or the day's target, or no model path)`);
+        continue;
+      }
+      this.burstQueue.set(p.agent.id, { result, multiplier: p.c.market.multiplier });
+      if (result.trace) applied.set(result.trace, `applied by the next close (day ${ctx.day}) as ${p.agent.name}'s decision`);
+    }
+    // weekly-strategy: the week so far, stored as the agent's note now (as a close stores one)
+    const weekly = pool.filter((p) => p.agent.weekStart && p.agent.weekStart.day < ctx.day).slice(0, o.notes ?? 3);
+    for (const p of weekly) {
+      const due = await weekToReflect(ctx, p.agent, true);
+      if (!due) continue;
+      const r = await reflect(p.c, due.week, this.brain, { burst: true });
+      await this.serial(() =>
+        this.db.tx(async (q) => {
+          const qc = this.makeCtx(q);
+          await storeReflection(qc, p.agent, r.text, due.now, r.model ?? 'rules');
+          if (r.brain !== 'rules') await q.query('UPDATE agents SET model_provider = $2, model_day = $3, note_at = $4 WHERE id = $1', [p.agent.id, r.brain, qc.day, qc.now]);
+        }),
+      );
+      notes.push(`${p.agent.name}: weekly note stored (${r.brain})`);
+    }
+    // rival-entry: one check on the live signals
+    const entryInput = await entryCandidate(ctx, Math.floor(this.rng() * 1e6), true);
+    if (entryInput) {
+      const verdict = await entryVerdict(entryInput, this.brain, true);
+      if (verdict) {
+        this.burstEntry = { enter: verdict.enter, entrant: verdict.entrant };
+        const s = entrySignals(entryInput);
+        notes.push(
+          `rival-entry ${verdict.enter ? 'ENTER' : 'WAIT'}: handed to the next close${verdict.enter && !s.shortage && !s.bust ? ', where the entry rule opens no farm (no shortage for 3 days and no rival bust in 5)' : ''}`,
+        );
+      }
+    }
+    // haggle-round: the most recent real player counters from history, replayed and never applied
+    const counters = await this.db.query(
+      `SELECT c.*, a.id AS a_id, a.kind AS a_kind, a.name AS a_name, a.entrant_key AS a_entrant FROM cards c JOIN farms f ON f.id = c.farm_id JOIN agents a ON a.id = c.agent_id
+       WHERE f.owner_kind = 'player' AND c.round > 0 AND c.status = 'won' AND c.outcome_milli IS NOT NULL AND c.side <> 'none' ORDER BY c.day DESC LIMIT $1`,
+      [o.replays ?? 3],
+    );
+    for (const r of counters) {
+      const kind = r.a_kind as AgentKind;
+      const entrant = (r.a_entrant as string | null) ?? null;
+      const p = personalityFor(kind, entrant);
+      const memory = await loadMemory(this.db, String(r.a_id), String(r.farm_id));
+      const what = r.kind === 'buyout-offer' ? 'hens' : r.tier ? 'bags of feed' : 'eggs';
+      await haggleCounter(
+        {
+          agent: { id: String(r.a_id), name: String(r.a_name), kind, entrant },
+          day: num(r.day),
+          decisionTrace: null,
+          input: {
+            agent: { name: String(r.a_name), kind, persona: cleanText(personaFor(kind, entrant), 400), concession: p.concession, pride: p.pride },
+            side: r.side as 'agent_buys' | 'agent_sells',
+            item: `${num(r.qty)} ${String(r.grade ?? r.tier ?? '')} ${what}`.replace(/\s+/g, ' ').trim(),
+            opening: Math.round(num(r.offer_milli) / 10) / 100,
+            floor: Math.round(num(r.reserve_milli) / 10) / 100,
+            ask: Math.round(num(r.outcome_milli) / 10) / 100,
+            round: Math.max(0, num(r.round) - 1),
+            maxRounds: ECONOMY.haggle.maxRounds,
+            maxAskStretch: ECONOMY.haggle.maxAskStretch,
+            goodwill: { deals: memory.deals, refusals: memory.refusals, hagglesWon: memory.hagglesWon, hagglesLost: memory.hagglesLost },
+          },
+        },
+        this.brain,
+        { fromDay: num(r.day) },
+      );
+    }
+    // every run the burst made, as stored
+    const rows = await this.db.query(
+      `SELECT id, graph, path, agent_name, steps, prompt_tokens, completion_tokens, cost_micro_usd, ms, summary, why FROM graph_runs WHERE at >= $1 AND (why LIKE 'manual burst%' OR why LIKE 'MANUAL REPLAY%') ORDER BY at`,
+      [t0],
+    );
+    const runs: BurstRun[] = rows.map((r) => {
+      const steps = (typeof r.steps === 'string' ? JSON.parse(r.steps) : r.steps) as BrainStep[];
+      const count = (t: NodeType) => steps.filter((x) => x.type === t).length;
+      const replay = String(r.why).startsWith('MANUAL REPLAY');
+      return {
+        graph: r.graph as GraphName,
+        agent: String(r.agent_name),
+        path: r.path as BrainPath,
+        steps: { script: count('script'), decision: count('decision'), agent: count('agent') },
+        tokens: { prompt: num(r.prompt_tokens), completion: num(r.completion_tokens) },
+        usd: num(r.cost_micro_usd) / 1e6,
+        ms: num(r.ms),
+        outcome: String(r.summary),
+        applied: replay ? 'not applied (manual replay)' : (applied.get(String(r.id)) ?? (r.graph === 'weekly-strategy' ? 'stored as the agent\'s note' : r.graph === 'rival-entry' ? 'handed to the next close' : 'not applied')),
+      };
+    });
+    const after = await this.brain.budget.usage();
+    this.log(`[agents] manual graph burst: ${runs.length} runs, ${runs.filter((r) => r.path === 'graph').length} through a graph, ${(after.spendUsd - before.spendUsd).toFixed(4)} USD`);
+    return { day: ctx.day, runs, notes, usage: { callsBefore: before.calls, callsAfter: after.calls, target: this.brain.budget.target, spendBefore: before.spendUsd, spendAfter: after.spendUsd, capUsd: this.brain.budget.capUsd } };
   }
 
   /** The AI part of /healthz. */

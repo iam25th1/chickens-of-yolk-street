@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 // HTTP API, WebSocket game protocol and (in production) the built client, on one port.
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -14,6 +14,9 @@ import type { SessionSigner } from '../auth/session';
 import type { ActionResult, AiStatus, Game } from '../game/game';
 import type { GuestLimits } from '../game/guests';
 import { RateLimiter } from './ratelimit';
+
+/** The admin key for the manual graph burst, from the session secret (scripts/graph-burst.ts makes the same). */
+export const adminKeyFor = (sessionSecret: string): string => createHmac('sha256', sessionSecret).update('coys-admin-graph-burst').digest('hex');
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -46,6 +49,8 @@ export interface GameServerOptions {
   dbKind: string;
   /** Round trip to the database for /healthz. */
   pingDb?: () => Promise<unknown>;
+  /** The admin key (adminKeyFor(SESSION_SECRET)) for POST /api/admin/graph-burst; the route is off when unset. */
+  adminKey?: string | null;
   log?: (line: string) => void;
 }
 
@@ -85,6 +90,7 @@ const devLoginBody = z.object({ name: displayName.optional(), deviceId: z.string
 /** The hello a guest sends: its session is the guest cookie, which the page cannot read. */
 export const GUEST_HELLO = 'guest';
 /** The demo session: a new farm (which gets a generated name and asks for one), or an existing farm by its name. */
+const burstBody = z.strictObject({ decisions: z.number().int().min(0).max(20).optional(), notes: z.number().int().min(0).max(5).optional(), replays: z.number().int().min(0).max(5).optional() });
 const demoLoginBody = z.object({ farm: z.string().min(1).max(40) }).strict();
 // An email sign-in never names the farm: `name` is accepted from older clients and ignored. The
 // email-name guard is the SHA-256 of the email name's letters and digits, and their count.
@@ -280,6 +286,19 @@ export function createGameServer(opts: GameServerOptions): Server {
           // farm ids are letters, digits and dashes: anything else is simply not found
           const profile = await game.getPublicProfile(url.pathname.slice('/api/profile/'.length));
           return profile ? json(res, 200, { profile }) : json(res, 404, { error: 'not_found' });
+        }
+        // a manual graph burst (scripts/graph-burst.ts): only from this machine, never through the tunnel
+        // (which sends CF-Connecting-IP or X-Forwarded-For), and only with the admin key
+        if (req.method === 'POST' && url.pathname === '/api/admin/graph-burst') {
+          const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+          const proxied = req.headers['cf-connecting-ip'] !== undefined || req.headers['x-forwarded-for'] !== undefined;
+          const key = Buffer.from(String(req.headers['x-coys-admin'] ?? ''));
+          const want = Buffer.from(opts.adminKey ?? '');
+          if (!opts.adminKey || !local || proxied || key.length !== want.length || !timingSafeEqual(key, want)) return json(res, 403, { error: 'forbidden' });
+          const body = burstBody.safeParse(await readBody(req));
+          if (!body.success) return json(res, 400, { error: 'bad_request' });
+          log('[admin] manual graph burst requested');
+          return json(res, 200, await game.graphBurst(body.data));
         }
         if (req.method === 'POST' && url.pathname === '/api/login/dev') {
           if (!opts.devLogin) return json(res, 403, { error: 'dev login is off' });

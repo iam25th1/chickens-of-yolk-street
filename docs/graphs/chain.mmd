@@ -31,11 +31,14 @@ flowchart LR
   h_margin["MARGIN<br/>code, no model"]:::script
   h_respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
   h_counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
+  h_assemble_walk["ASSEMBLE WALK<br/>code, no model"]:::script
   h_clamp["CLAMP<br/>code, no model"]:::script
   h_margin --> h_respond
   h_respond -->|COUNTER| h_counter
-  h_respond -->|ACCEPT, WALK| h_clamp
+  h_respond -->|WALK| h_assemble_walk
+  h_respond -->|ACCEPT| h_clamp
   h_counter --> h_clamp
+  h_assemble_walk --> h_clamp
   end
   subgraph E["RIVAL ENTRY (when a new farm could open)"]
   e_signals["SIGNALS<br/>code, no model"]:::script

@@ -29,7 +29,7 @@ Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs 
 | Graph | Runs when | Nodes (script / decision / agent) | Agent models |
 |---|---|---|---|
 | **agent-day** | something meaningful changed since the agent's last model decision: its first look, the market's balance, its cash or stock, a 15% price move (at most once in 3 in-game days; the same check runs in code first, so an ordinary day makes no call) | 7 (4 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
-| **haggle-round** | a player's real counter on an agent's card that code cannot settle alone (code accepts an ask on the agent's side of its floor and walks from an insult) | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
+| **haggle-round** | a player's real counter on an agent's card that code cannot settle alone (code accepts an ask on the agent's side of its floor and walks from an insult) | 5 (3 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
 | **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-6-luna` writes the note and `gpt-6-luna` checks it |
 | **rival-entry** | when a new AI farm could open (eggs short, or a rival bust, and room under the cap) | 3 (2 / 1 / 0) | none: two scripts and one Jev decision |
 
@@ -43,7 +43,8 @@ flowchart LR
   end
   subgraph hag["haggle-round"]
     h1["margin<br/>script"]:::script --> h2{"respond<br/>Jev"}:::decision --> h3("counter<br/>gpt-6-luna"):::agent --> h4["clamp<br/>script"]:::script
-    h2 -->|ACCEPT, WALK| h4
+    h2 -->|WALK| h5["assemble walk<br/>script"]:::script --> h4
+    h2 -->|ACCEPT| h4
   end
   a6 -->|OFFER becomes a card| card
   card -->|a player counters| h1
@@ -68,6 +69,8 @@ flowchart LR
 **Fallbacks.** A graph whose id is unset, which fails (any non-2xx, a timeout, a pause for a tool) or whose answer fails its checks goes to one plain SERV call (the old single prompt, strict JSON schema), and that to the rule strategy. Every answer is checked again in code before it touches the game (`apps/server/src/agents/graph-steps.ts` mirrors the script steps). The same `LLM_DAILY_CAP_USD` (1.50) covers graph runs and plain calls; once a reserve does not fit, nothing is called until 00:00 UTC.
 
 **Every decision leaves a trace** (`graph_runs`): its path (graph, plain or rules), each step with its node type, model, output and cost, the input and output (no ids, keys or emails; farms by public name), tokens and the chained run. The public page **[HOW AGENTS THINK](https://yolkstreet.25th.dev/brain)** draws the four graphs and lights the path each recent decision took.
+
+**For footage** (on the Pier host): `npm run graph-burst` asks the running server for real runs now through all four graphs, past the gate's timing and the fair share's release but under the cap and the day's target: agent-day for 10 agents (applied by the next close as their decisions), weekly notes for 3 (stored), one rival-entry check (handed to the next close), and 3 replays of past player counters through haggle-round, tagged MANUAL REPLAY and never applied. `npm run graph-media` writes the media kit (data, diagrams, kit README and shot list, secret scan) and `npm run graph-media:figures` this README's live figures; both read the database address from yolkstreet's env in Pier and never print it.
 
 <!-- live-figures:start (written by scripts/graph-media/figures.ts from the media kit) -->
 **Live figures** (from the media kit's `summary.json`, 2026-12-12 00:46 UTC, 2 UTC days of traces). 716 decisions recorded: agent-day 640 (graph 0, plain 204, rules 436); haggle-round 0 (graph 0, plain 0, rules 0); weekly-strategy 76 (graph 0, plain 16, rules 60); rival-entry 0 (graph 0, plain 0, rules 0). None has gone through a graph yet: SERV checks before each run that the balance covers the graph's estimated maximum cost (about 10.25 USD for agent-day and haggle-round, 22.18 USD for weekly-strategy), and answers 402 below it, so until the balance is above that the plain SERV call decides. On 2026-12-12: 0.01 USD of the 1.50 USD cap, 16 model calls against the target of 300, 237 decisions held by code with no call. The graphs, prompts and schemas are in [docs/graphs/](docs/graphs/).
@@ -118,25 +121,29 @@ flowchart LR
 
 ### HAGGLE ROUND (`haggle-round`, env `GRAPH_HAGGLE_ID`)
 
-An agent's answer to a player's counter: accept, counter or walk. 4 nodes: 2 script, 1 decision, 1 agent.
+An agent's answer to a player's counter: accept, counter or walk. 5 nodes: 3 script, 1 decision, 1 agent.
 
 | Step | Node | Type | Model | What it does | Why this type |
 | --- | --- | --- | --- | --- | --- |
 | 1 | MARGIN (`margin`) | Script | none (code) | Works out the player's ask against the agent's floor and opening price, the round and the goodwill score. | Plain arithmetic: code. |
 | 2 | RESPOND (`respond`) | Decision (Jev) | `jev-latest` | Accepts, counters or walks from the margin, the personality and the goodwill. Cases: ACCEPT, COUNTER, WALK. | One of three outcomes from structured numbers: Jev. |
 | 3 | COUNTER (`counter`) | Agent | `gpt-6-luna`, effort low | Only on COUNTER: a counter price and one line in character. | A short line in a voice: a small model, and only when needed. |
-| 4 | CLAMP (`clamp`) | Script | none (code) | Clamps the counter between the floor and the opening price, never past the player's ask. | A hard limit: code. |
+| 4 | ASSEMBLE WALK (`assemble_walk`) | Script | none (code) | Only on WALK: puts the walk-away answer together (the agent's last price and a closing line) with no model. The console added this step when it built the graph. | Filling a fixed answer: code. |
+| 5 | CLAMP (`clamp`) | Script | none (code) | Clamps the counter between the floor and the opening price, never past the player's ask. | A hard limit: code. |
 
 ```mermaid
 flowchart LR
   margin["MARGIN<br/>code, no model"]:::script
   respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
   counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
+  assemble_walk["ASSEMBLE WALK<br/>code, no model"]:::script
   clamp["CLAMP<br/>code, no model"]:::script
   margin --> respond
   respond -->|COUNTER| counter
-  respond -->|ACCEPT, WALK| clamp
+  respond -->|WALK| assemble_walk
+  respond -->|ACCEPT| clamp
   counter --> clamp
+  assemble_walk --> clamp
   classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c

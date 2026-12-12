@@ -23,7 +23,7 @@ game runs agent-day's skip check before any call, so an ordinary day never reach
 |---|---|---|---|
 | What it is | generated JavaScript in a sandbox: no network, no model, no cost | picks a branch: answers only with booleans and string enums | an LLM step on its own model and reasoning effort |
 | Used here for | the snapshot, bounds, margins, sums, counts, clamps, checks, picks from config | market regime, the day's move, accept/counter/walk, enter/wait | the numbers and the public line inside hard bounds, the counter line, the weekly note and its check: every one on `gpt-6-luna` at low effort |
-| Nodes | 10 of 18 | 4 of 18 | 4 of 18 |
+| Nodes | 11 of 19 | 4 of 19 | 4 of 19 |
 
 Every script step is mirrored in the game's code (`apps/server/src/agents/graph-steps.ts`): agent-day's
 snapshot and skip check run before the call (a day that would be skipped costs nothing), and every
@@ -57,6 +57,9 @@ node-table files here from it.
   It is in the design, the node table, the diagrams and the trace the game stores. The console names the
   steps around it `choose_move`, `fill_action_details` and `check_and_format_action`; the game keeps its
   own short names (`move`, `fill`, `check_action`).
+- **haggle-round has five steps, not four.** The console put a script step, `assemble_walk`, on the WALK
+  branch: it puts the walk-away answer together (price 0, no line) before the clamp, with no model. It is
+  in the design, the node table, the diagrams, the prompt and the trace the game stores.
 - **Each graph checks its input against an input schema the console wrote from the prompt**, and answers
   400 before the run starts when the input does not match. Two of them read the prompt more strictly
   than the game first sent: agent-day wants every stock key (`cheap`, `standard`, `premium`, `white`,
