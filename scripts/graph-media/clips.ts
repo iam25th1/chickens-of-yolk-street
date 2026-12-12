@@ -15,7 +15,7 @@
 // can be synced in an edit.
 //
 //   npx tsx scripts/graph-media/clips.ts [--out ~/Documents/coys-graphs-media] [--prepare [--backup <dump>]]
-//        [--models] [--only market-reasons,day-close,...]
+//        [--models] [--only market-reasons,day-close,...] [--short-seconds 40] [--entry-days 12] [--keep-frames]
 //
 // --prepare   restores the newest ~/.coys/backups dump (or --backup) into the local copy, then runs
 //             scripts/demo-video/seed.ts and warm.ts on it (DEMO_DATABASE_URL, default
@@ -42,6 +42,8 @@ const OUT = opt('--out', join(homedir(), 'Documents/coys-graphs-media'));
 const CLIPS = join(OUT, 'clips');
 const FRAMES = join(OUT, 'clips', '.frames');
 const ONLY = opt('--only', '').split(',').filter(Boolean);
+const SHORT_SECONDS = Number(opt('--short-seconds', '40'));
+const ENTRY_DAYS = Number(opt('--entry-days', '12'));
 process.env.DEMO_DATABASE_URL ??= `postgres://${process.env.USER ?? 'postgres'}@127.0.0.1:5432/coys_graphs_demo`;
 const DB_URL = demoDatabase(process.env.DEMO_DATABASE_URL);
 const DB_NAME = /\/([^/?]+)(\?|$)/.exec(DB_URL)?.[1] ?? '';
@@ -170,8 +172,8 @@ const SCENES: Record<string, { days: 'short' | 'long'; run: Scene }> = {
       c.rec.begin('rival-entry');
       const seen = lines.length;
       const t = Date.now();
-      // up to twelve short days for a rival to go bust or the street to run short, and a new AI farm to enter
-      while (Date.now() - t < 12 * 40_000) {
+      // up to --entry-days short days for a rival to go bust or the street to run short, and a new AI farm to enter
+      while (Date.now() - t < ENTRY_DAYS * SHORT_SECONDS * 1000) {
         const entry = lines.slice(seen).find((l) => /enters Yolk Street as a new AI farm/.test(l));
         if (entry) {
           c.rec.act('rival-entry', entry.replace(/^.*\[agents\]\s*/, '').slice(0, 120));
@@ -261,20 +263,70 @@ async function tracesBetween(db: Db, from: number, to: number): Promise<unknown[
   return rows.map((r) => scrub(toBrainRun(r)));
 }
 
-/** The frames as Chrome painted them, at their own times, to a 30 fps H.264 file. */
+/** Each frame's mean luma (0 to 255), from one ffmpeg pass over the frames. */
+function lumas(dir: string, files: string[]): number[] | null {
+  writeFileSync(join(dir, 'luma.txt'), files.map((f) => `file '${f}'\nduration 0.0333`).join('\n'));
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-f', 'concat', '-safe', '0', '-i', 'luma.txt', '-fps_mode', 'passthrough', '-vf', 'scale=160:90:flags=area,format=gray', '-f', 'rawvideo', '-'], { cwd: dir, maxBuffer: 1 << 30 });
+  const px = 160 * 90;
+  const n = Math.floor((r.stdout?.length ?? 0) / px);
+  if (r.status !== 0 || Math.abs(n - files.length) > 1) return null;
+  return files.map((_, i) => {
+    const frame = r.stdout.subarray(Math.min(i, n - 1) * px, (Math.min(i, n - 1) + 1) * px);
+    let sum = 0;
+    for (const v of frame) sum += v;
+    return sum / px;
+  });
+}
+
+/**
+ * The frames to keep, as scripts/demo-video/build.py keeps them: a frame Chrome sent half painted (a
+ * single frame much darker or brighter than both neighbours, or a short run away from a steady frame
+ * and back) is left out and the frame before it held for its time. A change to somewhere new is kept.
+ */
+export function settled(values: number[], spike = 0.12, back = 0.04, runMax = 8): number[] {
+  const rel = (a: number, b: number) => Math.abs(a - b) / Math.max(a, b, 1e-6);
+  const keep: number[] = [];
+  let i = 0;
+  const n = values.length;
+  while (i < n) {
+    keep.push(i);
+    const a = values[i] as number;
+    const j = i + 1;
+    if (j < n && rel(values[j] as number, a) > spike) {
+      const up = (values[j] as number) > a;
+      let m = j;
+      while (m < n && m - j < runMax && (values[m] as number) > a === up && rel(values[m] as number, a) > back) m++;
+      if (m < n && m - j < runMax && rel(values[m] as number, a) <= back) {
+        i = m;
+        continue;
+      }
+      if (j + 1 < n && rel(values[j + 1] as number, values[j] as number) > spike && (values[j] as number) > a === (values[j] as number) > (values[j + 1] as number)) {
+        i = j + 1;
+        continue;
+      }
+    }
+    i++;
+  }
+  return keep;
+}
+
+/** The frames as Chrome painted them, at their own times (half-painted ones left out), to a 30 fps H.264 file. */
 function encode(scene: string): { mp4: string; seconds: number } | null {
   const dir = join(FRAMES, scene);
   const meta = join(dir, 'clip.json');
   if (!existsSync(meta)) return null;
   const clip = JSON.parse(readFileSync(meta, 'utf8')) as { frames: { file: string; t: number }[]; duration: number };
   if (clip.frames.length < 2) return null;
-  const list = clip.frames
+  const values = lumas(dir, clip.frames.map((f) => f.file));
+  const frames = values ? settled(values).map((i) => clip.frames[i] as { file: string; t: number }) : clip.frames;
+  if (frames.length < clip.frames.length) console.log(`  ${scene}: ${clip.frames.length - frames.length} half-painted frames left out`);
+  const list = frames
     .map((f, i) => {
-      const next = clip.frames[i + 1]?.t ?? clip.duration;
+      const next = frames[i + 1]?.t ?? clip.duration;
       return `file '${f.file}'\nduration ${Math.max(0.001, next - f.t).toFixed(4)}`;
     })
     .join('\n');
-  writeFileSync(join(dir, 'frames.txt'), `${list}\nfile '${clip.frames.at(-1)?.file}'\n`);
+  writeFileSync(join(dir, 'frames.txt'), `${list}\nfile '${frames.at(-1)?.file}'\n`);
   const mp4 = join(CLIPS, `${scene}.mp4`);
   const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', 'frames.txt', '-vf', `fps=30,scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', mp4], { cwd: dir, stdio: 'inherit' });
   return r.status === 0 ? { mp4, seconds: clip.duration } : null;
@@ -300,7 +352,7 @@ async function main(): Promise<void> {
       const names = order.filter((n) => SCENES[n]?.days === days);
       if (!names.length) continue;
       const lines: string[] = [];
-      const server = await startLocal({ daySeconds: days === 'short' ? 40 : 600, env, log: (l) => lines.push(l) });
+      const server = await startLocal({ daySeconds: days === 'short' ? SHORT_SECONDS : 600, env, log: (l) => lines.push(l) });
       try {
         for (const name of names) {
           const scene = SCENES[name];
