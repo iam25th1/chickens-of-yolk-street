@@ -279,7 +279,7 @@ async function rasterise(browser: Browser, svg: string, file: string, scale: 1 |
   }
 }
 
-/** Up to n recorded runs of a graph, newest first, preferring runs through the graph, then plain SERV, then the rules; one per agent. */
+/** Up to n recorded runs of a graph, newest first, preferring real runs through the graph, then manual ones, then plain SERV, then the rules; one per agent. */
 function pickRuns(name: GraphName, n = 3): BrainRun[] {
   const dir = join(OUT, 'data', 'runs');
   if (!existsSync(dir)) return [];
@@ -289,8 +289,11 @@ function pickRuns(name: GraphName, n = 3): BrainRun[] {
     .filter((r) => r.graph === name && r.steps.length > 0)
     .sort((a, b) => b.at - a.at);
   const out: BrainRun[] = [];
-  for (const path of ['graph', 'plain', 'rules'] as const) {
-    for (const r of all.filter((x) => x.path === path)) {
+  // real runs through the graph first, then manual ones (a burst, a replay), then plain SERV, then the rules
+  const manual = (r: BrainRun) => r.why.startsWith('MANUAL REPLAY') || r.why.startsWith('manual burst');
+  const tiers = [all.filter((x) => x.path === 'graph' && !manual(x)), all.filter((x) => x.path === 'graph' && manual(x)), all.filter((x) => x.path === 'plain'), all.filter((x) => x.path === 'rules')];
+  for (const tier of tiers) {
+    for (const r of tier) {
       if (out.length >= n) break;
       if (out.some((o) => o.agent === r.agent)) continue;
       out.push(r);

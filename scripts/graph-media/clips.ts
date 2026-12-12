@@ -19,7 +19,7 @@
 //        [--bust-rival]
 //
 // --bust-rival  for the rival-entry clip on the local copy only: right after a close, the poorest open AI
-//               rival's coins go to zero, so the game busts it at the next close and a new AI farm can
+//               rival's coins go under the bust line, so the game busts it at the next close and a new AI farm can
 //               enter by the game's own rule (the clip's sidecar notes it).
 //
 // --prepare   restores the newest ~/.coys/backups dump (or --backup) into the local copy, then runs
@@ -34,6 +34,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser } from 'playwright-core';
+import { ECONOMY } from '@coys/shared';
 import { openDb, type Db } from '../../apps/server/src/db/db';
 import { scrub } from '../../apps/server/src/agents/graph-brain';
 import { toBrainRun } from '../../apps/server/src/game/graph-runs';
@@ -188,15 +189,17 @@ const SCENES: Record<string, { days: 'short' | 'long'; run: Scene }> = {
           `SELECT a.name, a.farm_id FROM agents a JOIN farms f ON f.id = a.farm_id WHERE a.status = 'open' AND a.role = 'rival' AND f.bust_day IS NULL ORDER BY f.cash_milli LIMIT 1`,
         );
         if (rival) {
-          await localDb.query('UPDATE farms SET cash_milli = 0 WHERE id = $1', [rival.farm_id]);
-          c.rec.act('setup', `${String(rival.name)}'s coins set to 0 on the local copy: it goes bust at the next close`);
+          // well under the bust line (the day's own sales at the close cannot lift it back), so the close's bust check takes it
+          await localDb.query('UPDATE farms SET cash_milli = $2 WHERE id = $1', [rival.farm_id, Math.round(ECONOMY.agents.bustBelowCash * 1000) - 500_000]);
+          c.rec.act('setup', `${String(rival.name)}'s coins set under the bust line on the local copy: it goes bust at the next close`);
         }
       }
       const seen = lines.length;
       const t = Date.now();
       // up to --entry-days short days for a rival to go bust or the street to run short, and a new AI farm to enter
       while (Date.now() - t < ENTRY_DAYS * SHORT_SECONDS * 1000) {
-        const entry = lines.slice(seen).find((l) => /enters Yolk Street as a new AI farm/.test(l));
+        // a new AI farm by the rival-entry graph and the entry rule, or a bust rival's replacement opening
+        const entry = lines.slice(seen).find((l) => /enters Yolk Street as a new AI farm|opens as the new (upstart|old-money)\b/.test(l));
         if (entry) {
           c.rec.act('rival-entry', entry.replace(/^.*\[agents\]\s*/, '').slice(0, 120));
           // the list reloads with the market: tap the tab again so the new farm shows at once
