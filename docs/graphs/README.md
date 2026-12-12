@@ -22,7 +22,7 @@ game runs agent-day's skip check before any call, so an ordinary day never reach
 | | Script | Decision (Jev) | Agent |
 |---|---|---|---|
 | What it is | generated JavaScript in a sandbox: no network, no model, no cost | picks a branch: answers only with booleans and string enums | an LLM step on its own model and reasoning effort |
-| Used here for | the snapshot, bounds, margins, sums, counts, clamps, checks, picks from config | market regime, the day's move, accept/counter/walk, enter/wait | the numbers and the public line inside hard bounds (`gpt-6-luna`), the weekly note (`gpt-5.4-mini`) and its check (`gpt-6-luna`) |
+| Used here for | the snapshot, bounds, margins, sums, counts, clamps, checks, picks from config | market regime, the day's move, accept/counter/walk, enter/wait | the numbers and the public line inside hard bounds, the counter line, the weekly note and its check: every one on `gpt-6-luna` at low effort |
 | Nodes | 10 of 18 | 4 of 18 | 4 of 18 |
 
 Every script step is mirrored in the game's code (`apps/server/src/agents/graph-steps.ts`): agent-day's
@@ -42,9 +42,9 @@ node-table files here from it.
 5. Name it as the graph (`agent-day`, `haggle-round`, `weekly-strategy`, `rival-entry`) and press
    **Generate**. Generation takes a few minutes.
 6. When the canvas fills in, check each step's type against the graph's node table (script, decision
-   or agent, in that order). For **weekly-strategy**, open the STRATEGY NOTE step's **Details** and pin
-   **`gpt-5.4-mini`**, effort **low**; leave the QUALITY CHECK step on `gpt-6-luna`. For the other
-   agent steps keep `gpt-6-luna` and set effort **minimal** where the console offers it.
+   or agent, in that order). Then open every agent step's **Details** and set **`gpt-6-luna`**, effort
+   **low**: the console may pick other models for some steps (it chose `gpt-5.4-mini` at medium effort,
+   and once `gpt-6-sol`, for some of them), and those raise a run's estimated maximum cost.
 7. Copy the graph's `gr_` id from the settings button beside its name. A regenerated graph gets a new
    id, and the old one answers 404.
 8. Put the four ids in the server's environment as `GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`,
@@ -66,9 +66,14 @@ node-table files here from it.
   in `apps/server/test/fixtures/console-input/`, where a test holds every input the game builds to them.
 - **A run needs credits above its estimated maximum cost, not its real cost.** Before a run SERV checks
   that the balance covers the graph's worst case (a 402 otherwise, and the game falls back to the plain
-  SERV call). Measured on 2026-12-11: agent-day 10.25 USD, haggle-round 10.24 USD, weekly-strategy 22.18
-  USD; rival-entry ran on a balance of 9.83 USD. `max_output_tokens` on the request does not lower the
-  estimate. A real run costs a small fraction of a cent to a few cents.
+  SERV call). With the models the console first picked for some agent steps (`gpt-5.4-mini` at medium
+  effort, once `gpt-6-sol`) the estimates were agent-day 10.25 USD, haggle-round 10.24 USD and
+  weekly-strategy 22.18 USD, over a balance of 9.83 USD (rival-entry, with no agent step, ran).
+  `max_output_tokens` on the request does not lower the estimate; the step models do. With every agent
+  step on `gpt-6-luna` at low effort (2026-12-12) all four run on that balance. SERV states the estimate
+  only when it refuses a run. Measured runs: agent-day 13,404 prompt and 503 output tokens in 6.7 s
+  (about 0.004 USD at the graph's top price), haggle-round 3,458 and 262 in 3.5 s, weekly-strategy 3,447
+  and 401 in 4.2 s, rival-entry 1,437 and 31 in 0.6 s.
 
 If the console makes a step a different type than its node table says (for example a decision where
 the table has a script), note which, and adjust the prompt's wording for that step: "choose exactly one

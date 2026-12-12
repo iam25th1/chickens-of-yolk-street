@@ -9,7 +9,7 @@ import { GraphClient } from '../src/ai/graph-client';
 import { ServClient } from '../src/ai/serv';
 import { InferenceBudget, decide, entryVerdict, haggleCounter, reflect, type BrainOptions } from '../src/agents/brain';
 import type { AgentContext, WeekNumbers } from '../src/agents/decision';
-import { graphReserveUsd, scrub } from '../src/agents/graph-brain';
+import { graphPrice, graphReserveUsd, scrub } from '../src/agents/graph-brain';
 import { GRAPH_SCHEMAS } from '../src/agents/graph-schemas';
 import { agentDayInput, checkAction, readSnapshot, skipCheck, weeklyInput, type EntryInput } from '../src/agents/graph-steps';
 import { ruleDecision } from '../src/agents/rules';
@@ -318,6 +318,27 @@ describe('weekly-strategy and rival-entry', () => {
 });
 
 describe('cost control and privacy', () => {
+  it("a run's reserve covers what the graphs as built really used (first live runs, 2026-12-12)", () => {
+    const week: WeekNumbers = { fromDay: 1, toDay: 8, cashStart: 500, cashNow: 440, deals: 2, refusals: 4, bustsSeen: 1, multiplierLow: 0.7, multiplierHigh: 1.1, glutDays: 2 };
+    const entry: EntryInput = {
+      day: 40,
+      signals: { supplyOverDemand: [1.2, 1.3, 1.25], scarceDaysNeeded: 3, recentBust: null, aiFarmsOpen: 7, pending: 0, cap: 96, players: 64, minAiFarms: 2 },
+      entrants: [{ key: 'pennywise', name: 'Pennywise Poultry', persona: 'A careful farmer who counts every coin.', cash: 160, hens: 30, feedKg: 60 }],
+      taken: [],
+      seed: 1,
+    };
+    const haggle = { agent: { name: 'The Loyalist', kind: 'loyalist', persona: 'A feed seller who values steady customers.', concession: 0.4, pride: 0.5 }, side: 'agent_sells' as const, item: '20 standard bags of feed', opening: 80, floor: 70, ask: 72, round: 0, maxRounds: 3, maxAskStretch: 1.6, goodwill: { deals: 0, refusals: 0, hagglesWon: 0, hagglesLost: 0 } };
+    // measured prompt and output tokens per run, charged at the graph's top price
+    const used = { 'agent-day': [13404, 503], 'haggle-round': [3458, 262], 'weekly-strategy': [3447, 401], 'rival-entry': [1437, 31] } as const;
+    const inputs = { 'agent-day': agentDayInput(sampleContext('upstart', 'scarcity'), {}), 'haggle-round': haggle, 'weekly-strategy': weeklyInput(sampleContext('bakery', 'normal'), week), 'rival-entry': entry };
+    for (const name of Object.keys(used) as (keyof typeof used)[]) {
+      const price = graphPrice(name, new Map());
+      const [prompt, completion] = used[name];
+      const cost = (prompt * price.input + completion * price.output) / 1e6;
+      expect(graphReserveUsd(name, inputs[name], new Map()), name).toBeGreaterThan(cost);
+    }
+  });
+
   it('the daily cap holds across graph runs and plain calls: past it, neither is called', async () => {
     // room for one graph run's worst case and nothing more
     const capUsd = graphReserveUsd('agent-day', agentDayInput(bakery(), {}), new Map());
@@ -328,7 +349,7 @@ describe('cost control and privacy', () => {
     expect(s.servCalls).toHaveLength(0);
     expect(second).toMatchObject({ brain: 'rules', fallback: true });
     expect((await s.opts.budget.usage()).spendUsd).toBeLessThanOrEqual(capUsd);
-    expect(s.logs.filter((l) => /AI spend cap \(0\.00 USD\) is reached/.test(l))).toHaveLength(1);
+    expect(s.logs.filter((l) => l.includes(`AI spend cap (${capUsd.toFixed(2)} USD) is reached`))).toHaveLength(1);
     const last = (await rows(s.db)).at(-1);
     expect(last).toMatchObject({ path: 'rules', why: expect.stringContaining('daily cap reached') });
     await s.db.close();

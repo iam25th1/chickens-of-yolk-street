@@ -75,7 +75,7 @@ The game still bounds every number when it applies a decision (price bands, stoc
 [docs/graphs/](graphs/)). Four graphs built in the OpenServ console and called by their `gr_` id as the
 model on SERV's Responses API (`POST /v1/responses`, the input as JSON in `instructions`):
 **agent-day** (7 nodes: 4 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
-**weekly-strategy** (4: 2 script, 2 agent: `gpt-5.4-mini` writes, `gpt-6-luna` checks) and
+**weekly-strategy** (4: 2 script, 2 agent: `gpt-6-luna` writes and checks) and
 **rival-entry** (3: 2 script, 1 Jev decision). Each is used only when its id is set
 (`GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID`; never logged).
 agent-day's first two steps (the snapshot and the skip check) also run in the game before the call, so a
@@ -93,9 +93,10 @@ checks its run input against an input schema the console wrote from the prompt a
 does not match: the game sends exactly those shapes (every stock key, null where it does not apply; a
 target's `contract` as a string or null; weekly `trend.supplyOverDemand` as one number), and a test
 holds every input it builds to the console's four schemas (`apps/server/test/console-schemas.test.ts`).
-SERV runs a graph only when the balance covers the graph's estimated maximum cost (measured: agent-day
-10.25 USD, haggle-round 10.24, weekly-strategy 22.18; rival-entry ran on 9.83), not its real cost; below
-that it answers 402 and the game falls back to the plain SERV call. When neither the graph nor plain
+SERV runs a graph only when the balance covers the graph's estimated maximum cost, not its real cost;
+below that it answers 402 and the game falls back to the plain SERV call. With the models the console
+first picked for some agent steps the estimates were 10.24 to 22.18 USD, over a 9.83 USD balance; with
+every agent step on `gpt-6-luna` at low effort (2026-12-12) all four graphs run on that balance. When neither the graph nor plain
 SERV can run (paused, the cap reached, the close's model time spent), a day that passes the gate is
 held on the rules with no call and no trace.
 
@@ -155,13 +156,16 @@ market moves as live), no network, no chain writes:
 | The gate alone (no fair share) | 1,591 | 1,559 agent-day, 32 notes | 6,577 | 1.81 USD (cap lifted for this run) |
 | After (gate, fair share, target 300) | 270 | 249 agent-day, 21 notes; 21 agents, 5 to 17 each | 7,926 | 0.33 USD |
 
-Projected cost at that rate: 0.33 USD a day as the cap charges it (every token at the graph's top
-price: Jev assumed 0.25 / 1.50 for agent-day, `gpt-5.4-mini` 1 / 6 for the weekly note); 0.26 USD a day
-step by step (agent-day: two Jev steps and one `gpt-6-luna` step, about 1,000 tokens in and 80 out
-each; weekly-strategy: one `gpt-5.4-mini` and one `gpt-6-luna` step), plus at most about 0.02 USD for
-players' counters in the headroom. About 1.80 to 2.50 USD a week. The token counts are the
-simulation's estimates (each model step sees the input and about 600 tokens of its own goal), not
-SERV's: the live figures replace them once the graphs run.
+Projected cost at that rate, from the simulation's token estimates (each model step seeing the input
+and about 600 tokens of its own goal): 0.26 to 0.33 USD a day. The first real runs (2026-12-12, every
+agent step on `gpt-6-luna` at low effort) were larger, because each model step also reads its share of
+the graph's own prompt: an agent-day run used 13,404 prompt tokens and 503 out in all, haggle-round
+3,458 and 262, weekly-strategy 3,447 and 401, rival-entry 1,437 and 31. At the same 249 agent-day runs
+and 21 notes a day that is about 1.04 USD a day as the cap charges it (every token at the graph's top
+price, Jev assumed 0.25 / 1.50), or about 0.53 USD if SERV bills every token at `gpt-6-luna`'s price,
+plus about 0.0013 USD for each player's counter haggle-round answers: about 3.70 to 7.30 USD a week,
+under the 1.50 USD daily cap, which holds whatever the runs cost (each run reserves its worst case
+first, from these measured sizes).
 
 The moments, with what each asks:
 
@@ -176,7 +180,7 @@ The moments, with what each asks:
 
 | Path | Small model (decisions, checks, counters) | Larger model (weekly notes) | USD per million tokens, in / out |
 |---|---|---|---|
-| Graphs | agent steps on `gpt-6-luna`; decision steps on Jev (`jev-latest`) | `gpt-5.4-mini` (weekly-strategy's note only) | 0.13 / 0.65, Jev assumed 0.25 / 1.50 (`GRAPH_JEV_PRICE`), 1.00 / 6.00 |
+| Graphs | every agent step on `gpt-6-luna`, effort low (the weekly note too); decision steps on Jev (`jev-latest`) | none | 0.13 / 0.65, Jev assumed 0.25 / 1.50 (`GRAPH_JEV_PRICE`) |
 | Plain SERV call | `SERV_CHEAP_MODEL`, `gpt-6-luna` | `SERV_MODEL`, `gpt-5.4-mini` | published 0.13 / 0.65 and 1.00 / 6.00 (`SERV_*_PRICE`; confirm in the OpenServ console, Usage) |
 
 SERV's hard days stay on `gpt-6-luna`: `gpt-5.4-mini` costs about eight times as much, and hard days are
@@ -366,10 +370,12 @@ agent runs on its rules until 00:00 UTC. Confirm SERV's prices in the OpenServ c
 `SERV_MAIN_PRICE` and `SERV_CHEAP_PRICE` if they differ, and `GRAPH_JEV_PRICE` once the console shows
 Jev's.
 
-**A graph run** sends far less to each model than the plain call's 2,688-token prompt: each step sees
-only the fields wired into it, and the scripts (the snapshot, the bounds, the checks) cost nothing. An
-agent-day run makes at most three model calls (two Jev decisions, one `gpt-6-luna` agent step; HOLD
-skips the agent step); a weekly-strategy run two (`gpt-5.4-mini`, then `gpt-6-luna`). Measured figures
+**A graph run** makes up to three model calls for agent-day (two Jev decisions, one `gpt-6-luna` agent
+step; HOLD skips the agent step) and two for weekly-strategy (`gpt-6-luna` writes, then checks, at low
+effort); the scripts (the snapshot, the bounds, the checks) cost nothing. Each model step reads the
+fields wired into it and its share of the graph's prompt, so an agent-day run read 13,404 prompt tokens
+in all, about five times the plain call's 2,688-token prompt, and took 6.7 s against the plain call's
+about 2 s. Measured figures
 per graph (runs, nodes by type, model calls, cost and time) are in the media kit's `summary.json`
 (`scripts/graph-media/`), and in the README once the graphs run live. Whatever they cost, the
 same 1.50 USD cap holds over graphs and plain calls together.

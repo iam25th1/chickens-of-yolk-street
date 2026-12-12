@@ -30,7 +30,7 @@ Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs 
 |---|---|---|---|
 | **agent-day** | something meaningful changed since the agent's last model decision: its first look, the market's balance, its cash or stock, a 15% price move (at most once in 3 in-game days; the same check runs in code first, so an ordinary day makes no call) | 7 (4 / 2 / 1) | `gpt-6-luna` fills the numbers and writes the public line |
 | **haggle-round** | a player's real counter on an agent's card that code cannot settle alone (code accepts an ask on the agent's side of its floor and walks from an insult) | 4 (2 / 1 / 1) | `gpt-6-luna` writes the counter, only on COUNTER |
-| **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-5.4-mini` writes the note, `gpt-6-luna` checks it |
+| **weekly-strategy** | once a week per agent | 4 (2 / 0 / 2) | `gpt-6-luna` writes the note and `gpt-6-luna` checks it |
 | **rival-entry** | when a new AI farm could open (eggs short, or a rival bust, and room under the cap) | 3 (2 / 1 / 0) | none: two scripts and one Jev decision |
 
 ```mermaid
@@ -49,7 +49,7 @@ flowchart LR
   card -->|a player counters| h1
   h4 --> reply[["the agent's reply on the card"]]
   subgraph wk["weekly-strategy"]
-    w1["week summary<br/>script"]:::script --> w2("strategy note<br/>gpt-5.4-mini"):::agent --> w3("quality check<br/>gpt-6-luna"):::agent --> w4["store note<br/>script"]:::script
+    w1["week summary<br/>script"]:::script --> w2("strategy note<br/>gpt-6-luna"):::agent --> w3("quality check<br/>gpt-6-luna"):::agent --> w4["store note<br/>script"]:::script
   end
   w4 -->|read next day| a1
   subgraph ent["rival-entry"]
@@ -76,7 +76,7 @@ flowchart LR
 <details>
 <summary><b>The four graphs in full</b>: each graph's diagram and node table, and how to rebuild them in the OpenServ console</summary>
 
-**Rebuild a graph** (console.openserv.ai, Graphs, New graph): paste `docs/graphs/<name>-graph-prompt.txt` as the system prompt, paste `docs/graphs/<name>.output.schema.json` as the Custom output schema, leave the agent model at `gpt-6-luna`, Generate, then check each step's type against its node table below and pin `gpt-5.4-mini` (effort low) on weekly-strategy's STRATEGY NOTE. Copy the `gr_` id into the env key named in the table's heading. Full steps: [docs/graphs/README.md](docs/graphs/README.md).
+**Rebuild a graph** (console.openserv.ai, Graphs, New graph): paste `docs/graphs/<name>-graph-prompt.txt` as the system prompt, paste `docs/graphs/<name>.output.schema.json` as the Custom output schema, leave the agent model at `gpt-6-luna`, Generate, then check each step's type against its node table below and set every agent step to `gpt-6-luna`, effort low (the console may pick other models for some steps). Copy the `gr_` id into the env key named in the table's heading. Full steps: [docs/graphs/README.md](docs/graphs/README.md).
 
 <!-- graph-tables:start (written by npm run graph-docs) -->
 
@@ -91,7 +91,7 @@ One agent's move for the coming day, on the days that matter. 7 nodes: 4 script,
 | 3 | MARKET REGIME (`regime`) | Decision (Jev) | `jev-latest` | Classifies the market from the price ratio, supply over demand and the trend. Cases: GLUT, BALANCED, SHORTAGE, CRASH. | Picking one label from structured numbers: what Jev is for. |
 | 4 | PICK MOVE (`move`) | Decision (Jev) | `jev-latest` | Picks the day's move from the regime, the buffers, the role and the personality. Cases: HOLD, SELL, BUY_FEED, OFFER. | A choice from a fixed list of four. |
 | 5 | ROUTE MOVE (`route_move`) | Script | none (code) | Sends a HOLD straight to the check, and SELL, BUY_FEED or OFFER on to fill the numbers. The console added this step when it built the graph. | A fixed switch on the picked move: code. |
-| 6 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort minimal | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |
+| 6 | FILL NUMBERS (`fill`) | Agent | `gpt-6-luna`, effort low | Fills price and quantity inside the script's bounds and writes one public line in the agent's voice. | Needs a voice and a little judgement inside hard bounds: a small, cheap model. |
 | 7 | CHECK ACTION (`check_action`) | Script | none (code) | Validates the action against the schema, clamps it to the caps and bounds, and rejects anything else. | Safety has to be exact: code, never a model. |
 
 ```mermaid
@@ -101,7 +101,7 @@ flowchart LR
   regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
   route_move["ROUTE MOVE<br/>code, no model"]:::script
-  fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
+  fill("FILL NUMBERS<br/>gpt-6-luna, effort low"):::agent
   check_action["CHECK ACTION<br/>code, no model"]:::script
   read_snapshot --> skip_check
   skip_check -->|go| regime
@@ -124,14 +124,14 @@ An agent's answer to a player's counter: accept, counter or walk. 4 nodes: 2 scr
 | --- | --- | --- | --- | --- | --- |
 | 1 | MARGIN (`margin`) | Script | none (code) | Works out the player's ask against the agent's floor and opening price, the round and the goodwill score. | Plain arithmetic: code. |
 | 2 | RESPOND (`respond`) | Decision (Jev) | `jev-latest` | Accepts, counters or walks from the margin, the personality and the goodwill. Cases: ACCEPT, COUNTER, WALK. | One of three outcomes from structured numbers: Jev. |
-| 3 | COUNTER (`counter`) | Agent | `gpt-6-luna`, effort minimal | Only on COUNTER: a counter price and one line in character. | A short line in a voice: a small model, and only when needed. |
+| 3 | COUNTER (`counter`) | Agent | `gpt-6-luna`, effort low | Only on COUNTER: a counter price and one line in character. | A short line in a voice: a small model, and only when needed. |
 | 4 | CLAMP (`clamp`) | Script | none (code) | Clamps the counter between the floor and the opening price, never past the player's ask. | A hard limit: code. |
 
 ```mermaid
 flowchart LR
   margin["MARGIN<br/>code, no model"]:::script
   respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
-  counter("COUNTER<br/>gpt-6-luna, effort minimal"):::agent
+  counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
   clamp["CLAMP<br/>code, no model"]:::script
   margin --> respond
   respond -->|COUNTER| counter
@@ -149,15 +149,15 @@ An agent's strategy note for next week, from last week's numbers. 4 nodes: 2 scr
 | Step | Node | Type | Model | What it does | Why this type |
 | --- | --- | --- | --- | --- | --- |
 | 1 | WEEK SUMMARY (`week_summary`) | Script | none (code) | Sums the week: cash change, sales, margin, debts, deals, refusals and rivals busted. | Sums and differences: code. |
-| 2 | STRATEGY NOTE (`strategy`) | Agent | `gpt-5.4-mini`, effort low | Writes the strategy note for next week, in character. | The one open-ended step: the larger model, once a week per agent. |
-| 3 | QUALITY CHECK (`quality`) | Agent | `gpt-6-luna`, effort minimal | Checks the note against the agent's personality and the game's rules, and fixes it if needed. | A constrained check: a small model. |
+| 2 | STRATEGY NOTE (`strategy`) | Agent | `gpt-6-luna`, effort low | Writes the strategy note for next week, in character. | The one open-ended step, once a week per agent: the small model at low effort writes it well enough, and the next step checks it. |
+| 3 | QUALITY CHECK (`quality`) | Agent | `gpt-6-luna`, effort low | Checks the note against the agent's personality and the game's rules, and fixes it if needed. | A constrained check: a small model. |
 | 4 | STORE NOTE (`store_note`) | Script | none (code) | Validates the length and fields and returns the note to store. | A format check: code. |
 
 ```mermaid
 flowchart LR
   week_summary["WEEK SUMMARY<br/>code, no model"]:::script
-  strategy("STRATEGY NOTE<br/>gpt-5.4-mini, effort low"):::agent
-  quality("QUALITY CHECK<br/>gpt-6-luna, effort minimal"):::agent
+  strategy("STRATEGY NOTE<br/>gpt-6-luna, effort low"):::agent
+  quality("QUALITY CHECK<br/>gpt-6-luna, effort low"):::agent
   store_note["STORE NOTE<br/>code, no model"]:::script
   week_summary --> strategy
   strategy --> quality

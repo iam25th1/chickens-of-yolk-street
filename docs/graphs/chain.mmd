@@ -3,8 +3,8 @@ flowchart LR
   close(["DAY CLOSE (every 3 minutes)"])
   subgraph W["WEEKLY STRATEGY (once a week per agent)"]
   w_week_summary["WEEK SUMMARY<br/>code, no model"]:::script
-  w_strategy("STRATEGY NOTE<br/>gpt-5.4-mini, effort low"):::agent
-  w_quality("QUALITY CHECK<br/>gpt-6-luna, effort minimal"):::agent
+  w_strategy("STRATEGY NOTE<br/>gpt-6-luna, effort low"):::agent
+  w_quality("QUALITY CHECK<br/>gpt-6-luna, effort low"):::agent
   w_store_note["STORE NOTE<br/>code, no model"]:::script
   w_week_summary --> w_strategy
   w_strategy --> w_quality
@@ -16,7 +16,7 @@ flowchart LR
   d_regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   d_move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
   d_route_move["ROUTE MOVE<br/>code, no model"]:::script
-  d_fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
+  d_fill("FILL NUMBERS<br/>gpt-6-luna, effort low"):::agent
   d_check_action["CHECK ACTION<br/>code, no model"]:::script
   d_read_snapshot --> d_skip_check
   d_skip_check -->|go| d_regime
@@ -30,7 +30,7 @@ flowchart LR
   subgraph H["HAGGLE ROUND (a player's real counter)"]
   h_margin["MARGIN<br/>code, no model"]:::script
   h_respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
-  h_counter("COUNTER<br/>gpt-6-luna, effort minimal"):::agent
+  h_counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
   h_clamp["CLAMP<br/>code, no model"]:::script
   h_margin --> h_respond
   h_respond -->|COUNTER| h_counter

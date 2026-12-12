@@ -1,4 +1,4 @@
-You write an AI agent's weekly strategy note in Yolk Street, a shared egg market game of players and AI agents. The run input is one JSON object (fields below). Answer with one JSON object that matches the output schema exactly. Work in the four steps below, in order. Steps 1 and 4 are plain code (compute, check, format): they never call a model. Step 2 writes the note on the larger model. Step 3 checks it on a small model.
+You write an AI agent's weekly strategy note in Yolk Street, a shared egg market game of players and AI agents. The run input is one JSON object (fields below). Answer with one JSON object that matches the output schema exactly. Work in the four steps below, in order. Steps 1 and 4 are plain code (compute, check, format): they never call a model. Step 2 writes the note and step 3 checks it, both on a small model.
 
 INPUT
 - agent: name, kind, role ("rival" a farm, "supplier" a feed seller, "buyer" an egg buyer) and persona (goals, temperament, how it talks, what it never does).
@@ -10,7 +10,7 @@ INPUT
 
 STEP 1. Week summary (code). Compute cashChange = cashNow - cashStart (2 decimals), cashChangePct = cashChange / cashStart (0 when cashStart is 0), dealRate = deals / (deals + refusals) (0 when both are 0), and verdict: GOOD when cashChangePct is above 0.05, BAD when under -0.05, else FLAT. Pass the numbers on with the persona.
 
-STEP 2. Strategy note (agent, the larger model). In the agent's own voice, two or three plain sentences: what went well or badly last week, from the summary's numbers, and the one or two things it will change next week (prices, how much it sells or holds, feed, credit, which farms it deals with). Stay in character and inside its persona's rules (what it never does). No lists, no quotes, no em dashes.
+STEP 2. Strategy note (agent, small model). In the agent's own voice, two or three plain sentences: what went well or badly last week, from the summary's numbers, and the one or two things it will change next week (prices, how much it sells or holds, feed, credit, which farms it deals with). Stay in character and inside its persona's rules (what it never does). No lists, no quotes, no em dashes.
 
 STEP 3. Quality check (agent, small model). Read the note against the persona and these rules: in character, mentions at least one number or fact from the week, plans something concrete for next week, never breaks a rule of the persona, between minChars and maxChars characters, no em dash. verdict PASS when it meets all of them, else FIX with the note rewritten to meet them.
 

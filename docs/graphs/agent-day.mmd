@@ -5,7 +5,7 @@ flowchart LR
   regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
   route_move["ROUTE MOVE<br/>code, no model"]:::script
-  fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
+  fill("FILL NUMBERS<br/>gpt-6-luna, effort low"):::agent
   check_action["CHECK ACTION<br/>code, no model"]:::script
   read_snapshot --> skip_check
   skip_check -->|go| regime

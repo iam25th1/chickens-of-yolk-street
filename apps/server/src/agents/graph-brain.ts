@@ -44,8 +44,14 @@ export const JEV_ASSUMED_PRICE: Pricing = { input: 0.25, output: 1.5 };
 /** Model steps each graph runs at most, and the most each may answer with, for the worst-case reserve. */
 const MODEL_STEPS: Record<GraphName, number> = { 'agent-day': 3, 'haggle-round': 2, 'weekly-strategy': 2, 'rival-entry': 1 };
 const STEP_OUT_TOKENS = 300;
-/** Prompt tokens a model step adds of its own (its goal and schema) on top of the fields wired into it. */
-const STEP_PROMPT_TOKENS = 600;
+/**
+ * Prompt tokens a model step adds of its own (its goal, its share of the graph's prompt and schema) on
+ * top of the fields wired into it, per graph. From the first runs of the graphs as the console built
+ * them (2026-12-12, every agent step on gpt-6-luna at low effort): agent-day 13,404 prompt tokens over
+ * its 3 model steps and the reply (about 2,830 each above the input), haggle-round 3,458 (about 980),
+ * weekly-strategy 3,447 (about 950), rival-entry 1,437 (about 320).
+ */
+const STEP_PROMPT_TOKENS: Record<GraphName, number> = { 'agent-day': 2900, 'haggle-round': 1000, 'weekly-strategy': 1000, 'rival-entry': 400 };
 
 /** The most expensive model a graph may run on: every token of a run is charged at its price. */
 export function graphPrice(name: GraphName, pricing: Map<string, Pricing>): Pricing {
@@ -64,7 +70,7 @@ export function graphPrice(name: GraphName, pricing: Map<string, Pricing>): Pric
 export function graphReserveUsd(name: GraphName, input: unknown, pricing: Map<string, Pricing>): number {
   const price = graphPrice(name, pricing);
   const calls = MODEL_STEPS[name] + 1;
-  const prompt = Math.ceil((JSON.stringify(input).length / 4 + STEP_PROMPT_TOKENS) * calls * RESERVE_MARGIN);
+  const prompt = Math.ceil((JSON.stringify(input).length / 4 + STEP_PROMPT_TOKENS[name]) * calls * RESERVE_MARGIN);
   return (prompt * price.input + calls * STEP_OUT_TOKENS * price.output) / 1e6;
 }
 

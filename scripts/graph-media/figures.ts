@@ -27,7 +27,7 @@ const viaGraph = s.overall.graphRuns
   ? `${n(s.overall.graphRuns)} went through a graph, and ${pct(s.overall.codeShare)} of their steps ran as code (no model, no cost); average cost and time per graph run: ${GRAPH_NAMES.filter((g) => s.perGraph[g].runs.graph)
       .map((g) => `${g} ${s.perGraph[g].avgCostUsd.graph?.toFixed(4)} USD in ${((s.perGraph[g].avgLatencyMs.graph ?? 0) / 1000).toFixed(1)} s`)
       .join(', ')}.`
-  : 'None has gone through a graph yet: SERV checks before each run that the balance covers the graph\'s estimated maximum cost (about 10.25 USD for agent-day and haggle-round, 22.18 USD for weekly-strategy), and answers 402 below it, so until the balance is above that the plain SERV call decides.';
+  : 'None had gone through a graph yet when these figures were taken (a graph runs only when the SERV balance covers its estimated maximum cost; below it the plain SERV call decides).';
 const block = `**Live figures** (from the media kit's \`summary.json\`, ${when} UTC, ${s.window.days} UTC day${s.window.days === 1 ? '' : 's'} of traces). ${n(s.runs)} decisions recorded: ${per}. ${viaGraph}${
   day ? ` On ${day.utcDay}: ${day.spendUsd.toFixed(2)} USD of the ${s.capUsd.toFixed(2)} USD cap, ${n(day.calls)} model calls against the target of ${n(s.target)}, ${n(day.held)} decisions held by code with no call.` : ''
 } The graphs, prompts and schemas are in [docs/graphs/](docs/graphs/).`;
