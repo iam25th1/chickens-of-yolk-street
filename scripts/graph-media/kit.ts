@@ -116,6 +116,12 @@ ${designs}
   agent's card met at its price: the SOLD stamp), \`brain\` (HOW AGENTS THINK replaying those decisions).
   Made this time: ${['market-reasons', 'day-close', 'rival-entry', 'haggle', 'brain'].map((n) => `${n} ${clip(n) ? `(${clip(n)?.seconds.toFixed(1)} s, flash check ${clip(n)?.flashCheck?.pass ? 'pass' : 'FAIL'}, ${clip(n)?.traces.length} traces)` : '(not captured)'}`).join(', ')}.${clip('rival-entry') ? '' : ' A new AI farm enters only after a rival goes bust or eggs run short for 3 days; none did on the local copy while it was recorded (60 short days), so run `clips.ts --models --only rival-entry --bust-rival` again for it.'}
 
+### recordings/ (25TH's console screen recordings)
+
+- ${entry('recordings')}: his screen recordings from 11 and 12 December 2026, re-encoded to 1080p H.264 (the originals are
+  untouched). The console's graph id chip is covered wherever it is on screen, checked by reading every
+  half second of each file. \`descriptions.json\` says what each one shows.
+
 ### console/ (25TH's captures of the OpenServ console)
 
 - ${entry('console')}: each graph's node view, one step's Details (model and effort), the saved graphs list
@@ -125,6 +131,10 @@ ${designs}
 ### shots.md
 
 - ${entry('shots.md')}: the shot list for a 90 to 120 second video.
+
+### VIDEO-BRIEF.md
+
+- ${entry('VIDEO-BRIEF.md')}: everything an editor needs on one page (graphs, numbers, lines, files, caveats).
 
 ## Make it again
 
@@ -137,9 +147,10 @@ npx tsx scripts/graph-media/data.ts
 npx tsx scripts/graph-media/diagrams.ts
 # clips: a fresh local copy (newest backup, seeded, warmed up), the agents on the graphs or plain SERV
 set -a; . ~/coys.env; set +a; npx tsx scripts/graph-media/clips.ts --prepare --models --bust-rival
-# this README and shots.md, then the scan
+# this README, shots.md and VIDEO-BRIEF.md, then the scan, then the zip
 npx tsx scripts/graph-media/kit.ts
-npx tsx scripts/graph-media/scan.ts --secrets-env ~/coys.env
+npx tsx scripts/graph-media/brief.ts
+npm run graph-media:zip -- --secrets-env ~/coys.env
 \`\`\`
 
 Every generator takes \`--out <folder>\` (default \`~/Documents/coys-graphs-media\`). The clips use a local
