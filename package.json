@@ -29,10 +29,11 @@
     "release-chain-days": "tsx scripts/release-chain-days.ts",
     "settle-late-days": "tsx scripts/settle-late-days.ts",
     "graph-docs": "tsx scripts/graph-media/docs.ts",
-    "graph-media": "tsx scripts/graph-media/data.ts && tsx scripts/graph-media/diagrams.ts && tsx scripts/graph-media/kit.ts && tsx scripts/graph-media/scan.ts",
+    "graph-media": "tsx scripts/graph-media/data.ts && tsx scripts/graph-media/diagrams.ts && tsx scripts/graph-media/kit.ts && tsx scripts/graph-media/brief.ts && tsx scripts/graph-media/scan.ts",
     "graph-media:clips": "tsx scripts/graph-media/clips.ts",
     "graph-media:figures": "tsx scripts/graph-media/data.ts && tsx scripts/graph-media/figures.ts",
-    "graph-burst": "tsx scripts/graph-burst.ts"
+    "graph-burst": "tsx scripts/graph-burst.ts",
+    "graph-media:zip": "tsx scripts/graph-media/zip.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

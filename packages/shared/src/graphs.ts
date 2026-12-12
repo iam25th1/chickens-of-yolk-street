@@ -198,7 +198,7 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         label: 'ASSEMBLE WALK',
         model: null,
         effort: null,
-        does: "Only on WALK: puts the walk-away answer together (the agent's last price and a closing line) with no model. The console added this step when it built the graph.",
+        does: 'Only on WALK: puts the walk-away answer together (price 0, no line) with no model, before the clamp. The console added this step when it built the graph.',
         why: 'Filling a fixed answer: code.',
         col: 2,
         row: 1,
