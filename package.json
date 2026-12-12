@@ -33,7 +33,9 @@
     "graph-media:clips": "tsx scripts/graph-media/clips.ts",
     "graph-media:figures": "tsx scripts/graph-media/data.ts && tsx scripts/graph-media/figures.ts",
     "graph-burst": "tsx scripts/graph-burst.ts",
-    "graph-media:zip": "tsx scripts/graph-media/zip.ts"
+    "graph-media:zip": "tsx scripts/graph-media/zip.ts",
+    "content": "tsx scripts/content/pack.ts",
+    "content:schedule": "tsx scripts/content/schedule.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -12,7 +12,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
 import { CHAIN_SENTENCE, GRAPH_NAMES, GRAPHS, type BrainRun, type BrainStep, type GraphDesign, type GraphName, type GraphNode, type NodeType } from '@coys/shared';
 
@@ -24,20 +24,20 @@ const W = 1920;
 const H = 1080;
 
 // the game's palette (apps/client/src/styles.css)
-const C = { ink: '#2a160c', cream: '#f6e7c1', creamDeep: '#e3cc96', straw: '#f2c94c', strawDeep: '#d9a63a', barn: '#b8321f', sky: '#5aa7d8', grass: '#5c9e3a', wood: '#8b5a2b', unlitEdge: '#c4a876' };
+export const C = { ink: '#2a160c', cream: '#f6e7c1', creamDeep: '#e3cc96', straw: '#f2c94c', strawDeep: '#d9a63a', barn: '#b8321f', sky: '#5aa7d8', grass: '#5c9e3a', wood: '#8b5a2b', unlitEdge: '#c4a876' };
 export const TYPE_COLOUR: Record<NodeType, string> = { script: C.grass, decision: C.straw, agent: C.sky };
-const TYPE_WORD: Record<NodeType, string> = { script: 'CODE', decision: 'JEV DECISION', agent: 'AGENT' };
+export const TYPE_WORD: Record<NodeType, string> = { script: 'CODE', decision: 'JEV DECISION', agent: 'AGENT' };
 const PATH_WORD: Record<BrainRun['path'], string> = { graph: 'GRAPH', plain: 'PLAIN SERV', rules: 'RULES' };
 
 const font = (file: string) => readFileSync(join(REPO, 'apps/client/public/fonts', file)).toString('base64');
-const FONTS = `@font-face{font-family:'Silkscreen';src:url(data:font/ttf;base64,${font('silkscreen/Silkscreen-Regular.ttf')}) format('truetype');font-weight:400}
+export const FONTS = `@font-face{font-family:'Silkscreen';src:url(data:font/ttf;base64,${font('silkscreen/Silkscreen-Regular.ttf')}) format('truetype');font-weight:400}
 @font-face{font-family:'Silkscreen';src:url(data:font/ttf;base64,${font('silkscreen/Silkscreen-Bold.ttf')}) format('truetype');font-weight:700}
 @font-face{font-family:'Pixelify Sans';src:url(data:font/ttf;base64,${font('pixelify-sans/PixelifySans-Variable.ttf')}) format('truetype')}`;
 
-const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** Silkscreen's capitals are about 0.8 of the size wide (a little wider in bold). */
-const textWidth = (s: string, size: number, bold = false): number => s.length * size * (bold ? 0.86 : 0.78);
-function wrap(s: string, size: number, maxW: number, maxLines: number, bold = false): string[] {
+export const textWidth = (s: string, size: number, bold = false): number => s.length * size * (bold ? 0.86 : 0.78);
+export function wrap(s: string, size: number, maxW: number, maxLines: number, bold = false): string[] {
   const words = s.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let cur = '';
@@ -168,7 +168,7 @@ ${text(W - 60, 96, 'CHICKENS OF YOLK STREET', { size: 16, anchor: 'end', fill: C
 ${inner}${legend}${caption}</svg>`;
 }
 
-function graphSvg(name: GraphName, o: { visible?: Set<string>; lit?: string[]; current?: string | null; extra?: { id: string; label: string; type: NodeType; model: string; after: string | null } | null; caption?: string[] } = {}): string {
+export function graphSvg(name: GraphName, o: { visible?: Set<string>; lit?: string[]; current?: string | null; extra?: { id: string; label: string; type: NodeType; model: string; after: string | null } | null; caption?: string[]; bare?: boolean } = {}): string {
   const g = GRAPHS[name];
   const region: Box = o.caption ? { x: 70, y: o.extra ? 160 : 190, w: W - 140, h: o.extra ? 520 : 620 } : { x: 70, y: 200, w: W - 140, h: 700 };
   const placed = place(g, region);
@@ -203,6 +203,12 @@ function graphSvg(name: GraphName, o: { visible?: Set<string>; lit?: string[]; c
     const colour = lit.has(o.extra.id) ? C.ink : C.unlitEdge;
     if (from) extra += `<polyline points="${from.x + from.w / 2},${from.y + from.h} ${from.x + from.w / 2},${box.y + box.h / 2} ${box.x - 12},${box.y + box.h / 2}" fill="none" stroke="${colour}" stroke-width="6"/>${arrowHead(box.x, box.y + box.h / 2, 'right', colour)}${label((from.x + from.w / 2 + box.x) / 2, box.y + box.h / 2 - 18, o.extra.id === 'plain' ? 'FALLBACK: ONE PLAIN CALL' : 'FALLBACK: THE RULES')}`;
     extra += nodeSvg(box, look, 1);
+  }
+  // bare: the graph alone (no title, legend or frame), cropped to its nodes, for a layout of its own
+  if (o.bare) {
+    const top = Math.min(...placed.map((p) => p.y)) - 70;
+    const bottom = Math.max(...placed.map((p) => p.y + p.h)) + 80;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 ${top} ${W - 80} ${bottom - top}" shape-rendering="crispEdges"><defs><style>${FONTS}</style></defs>${edges + nodes}</svg>`;
   }
   const counts = (['script', 'decision', 'agent'] as NodeType[]).map((t) => `${g.nodes.filter((n) => n.type === t).length} ${t}`).join(', ');
   return frame(edges + nodes + extra, { title: g.title, sub: `${g.blurb.toUpperCase()}  ${g.nodes.length} STEPS: ${counts.toUpperCase()}.`, legend: !o.caption, caption: o.caption });
@@ -302,7 +308,7 @@ function pickRuns(name: GraphName, n = 3): BrainRun[] {
   return out;
 }
 
-const usdText = (s: BrainStep): string => {
+export const usdText = (s: BrainStep): string => {
   const usd = s.usd ?? 0;
   return s.type === 'script' ? 'free' : usd === 0 ? '0 USD' : `${usd < 0.0001 ? '<0.0001' : usd.toFixed(4)} USD${s.estimated ? ' (share of the run)' : ''}`;
 };
@@ -365,4 +371,5 @@ async function main(): Promise<void> {
   console.log(`diagrams: ${made.length} items in ${dir}\n  ${made.join('\n  ')}`);
 }
 
-await main();
+// run as a script (the content packs import the drawing helpers above)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
