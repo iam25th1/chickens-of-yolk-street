@@ -12,7 +12,7 @@
 // agent to rules until the next day, and per-agent caps (calls, failed ones too, and spend) do the
 // same for one agent. Struggling agents sit out every other day to save their decision fee.
 import { createHash } from 'node:crypto';
-import type { AiMode } from '@coys/shared';
+import type { AiMode, GraphName } from '@coys/shared';
 import type { Db } from '../db/db';
 import { num } from '../db/db';
 import type { BrainPath, BrainStep } from '@coys/shared';
@@ -579,6 +579,7 @@ async function decideByGraph(c: AgentContext, opts: BrainOptions, input: AgentDa
   else {
     if (action.regime) path.push({ node: 'regime', out: action.regime, pick: action.regime });
     path.push({ node: 'move', out: action.move, pick: action.move });
+    path.push({ node: 'route_move', out: action.move === 'HOLD' ? 'HOLD: straight to check_action' : `${action.move}: to fill` });
     if (action.move !== 'HOLD') path.push({ node: 'fill', out: `${actionSummary(action)}${action.reason ? `: "${action.reason}"` : ''}` });
     path.push({ node: 'check_action', out: action.clamped.length ? `valid, clamped ${action.clamped.join(', ')}` : 'valid' });
   }
@@ -681,6 +682,17 @@ export async function haggleCounter(ask: CounterAsk, opts: BrainOptions): Promis
  * meaningful changed the rules' routine stands and no model is called. Then the agent's fair share of
  * the day's target. Then its graph, a plain SERV call, the rules.
  */
+/** A model could be asked now: today's cap not reached, model time left in this close, and the graph or plain SERV not paused. */
+function modelPathOpen(opts: BrainOptions, graph: GraphName): boolean {
+  if (opts.chain.capReachedOn === opts.budget.today()) return false;
+  if (opts.chain.timeLeft() < MIN_CALL_MS) {
+    const line = opts.chain.outOfTime();
+    if (line) opts.log(line);
+    return false;
+  }
+  return (opts.graphs?.ready(graph) ?? false) || (opts.chain.configured && opts.chain.ready().length > 0);
+}
+
 export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSeen = {}): Promise<DecisionResult> {
   if (c.agent.struggling && c.day % 2 === 1) {
     await opts.budget.record('skipped');
@@ -694,6 +706,12 @@ export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSe
   const state = gateState(input, snap);
   if (gate.skip) {
     // held by code: the rules' routine, no model
+    await opts.budget.record('skipped');
+    return ruleResult(c);
+  }
+  if (!modelPathOpen(opts, 'agent-day')) {
+    // no model path can run now (the graph and plain SERV paused, the cap reached or the close's model
+    // time spent): held on the rules with no call and no trace, as a gated day is
     await opts.budget.record('skipped');
     return ruleResult(c);
   }

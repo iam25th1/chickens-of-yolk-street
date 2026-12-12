@@ -10,6 +10,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, type CDPSession, type Page } from 'playwright-core';
 import { startLocal, type LocalServer } from './local';
 import { FRESH_FARM, LATE_FARM } from './names';
@@ -19,34 +20,37 @@ const opt = (name: string, fallback: string) => (args.includes(name) ? (args[arg
 const OUT = opt('--out', join(homedir(), 'Documents/coys-demo/capture'));
 const DAY_SECONDS = Number(opt('--day-seconds', '0')) || undefined;
 const ONLY = opt('--only', '').split(',').filter(Boolean);
-const W = 1920;
-const H = 1080;
+export const W = 1920;
+export const H = 1080;
 
-interface Frame {
+export interface Frame {
   file: string;
   t: number;
 }
-interface Action {
+export interface Action {
   t: number;
   kind: string;
   label: string;
 }
 
 /** One scene's clip: frames while it is open, and its actions, timed from its first frame. */
-class Recorder {
+export class Recorder {
   private scene: string | null = null;
   private frames: Frame[] = [];
   private actions: Action[] = [];
   private t0 = 0;
   private n = 0;
-  constructor(private readonly cdp: CDPSession) {
+  constructor(
+    private readonly cdp: CDPSession,
+    private readonly out = OUT,
+  ) {
     cdp.on('Page.screencastFrame', (f: { data: string; sessionId: number; metadata: { timestamp?: number } }) => {
       void cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
       if (!this.scene) return;
       const t = (f.metadata.timestamp ?? Date.now() / 1000) * 1000;
       if (!this.frames.length) this.t0 = t;
       const file = `f-${String(++this.n).padStart(5, '0')}.jpg`;
-      writeFileSync(join(OUT, this.scene, file), Buffer.from(f.data, 'base64'));
+      writeFileSync(join(this.out, this.scene, file), Buffer.from(f.data, 'base64'));
       this.frames.push({ file, t: (t - this.t0) / 1000 });
     });
   }
@@ -54,7 +58,7 @@ class Recorder {
     await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
   }
   begin(scene: string): void {
-    const dir = join(OUT, scene);
+    const dir = join(this.out, scene);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
     this.scene = scene;
@@ -74,14 +78,14 @@ class Recorder {
   end(): void {
     if (!this.scene) return;
     const last = this.frames.at(-1)?.t ?? 0;
-    writeFileSync(join(OUT, this.scene, 'clip.json'), JSON.stringify({ scene: this.scene, duration: last + 0.05, frames: this.frames, actions: this.actions }, null, 1));
+    writeFileSync(join(this.out, this.scene, 'clip.json'), JSON.stringify({ scene: this.scene, duration: last + 0.05, frames: this.frames, actions: this.actions }, null, 1));
     console.log(`scene ${this.scene}: ${this.frames.length} frames, ${last.toFixed(1)} s, ${this.actions.length} actions`);
     this.scene = null;
   }
 }
 
 /** The game's own pixel cursor, mirrored in the page (a headless browser draws no cursor). */
-const CURSOR = `
+export const CURSOR = `
 (() => {
   const make = () => {
     if (document.getElementById('demo-cursor')) return;
@@ -112,7 +116,7 @@ const CURSOR = `
 })();
 `;
 
-interface Ctx {
+export interface Ctx {
   page: Page;
   rec: Recorder;
   hold(ms: number): Promise<void>;
@@ -125,7 +129,7 @@ interface Ctx {
 
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function makeCtx(page: Page, rec: Recorder): Ctx {
+export function makeCtx(page: Page, rec: Recorder): Ctx {
   let at = { x: W / 2, y: H / 2 };
   const moveTo = async (x: number, y: number) => {
     // human speed: about 900 px a second, eased
@@ -172,7 +176,7 @@ function makeCtx(page: Page, rec: Recorder): Ctx {
 }
 
 /** Opens the game as a demo farm: the title, PLAY (the demo session signs in), the farm. Not recorded unless asked. */
-async function openFarm(c: Ctx, server: LocalServer, farm: string, opts: { record?: string; beforePlay?: () => Promise<void> } = {}): Promise<void> {
+export async function openFarm(c: Ctx, server: LocalServer, farm: string, opts: { record?: string; beforePlay?: () => Promise<void> } = {}): Promise<void> {
   await c.page.goto(`${server.url}/?demo=${encodeURIComponent(farm)}`);
   await c.page.getByText('PLAY', { exact: true }).waitFor({ timeout: 90_000 });
   await pause(1500);
@@ -182,7 +186,7 @@ async function openFarm(c: Ctx, server: LocalServer, farm: string, opts: { recor
   await c.page.locator('[data-ui="topbar"]').waitFor({ timeout: 90_000 });
 }
 
-const endTour = (c: Ctx) => c.page.evaluate(() => (globalThis as unknown as { __coysTour?: { end(): void } }).__coysTour?.end());
+export const endTour = (c: Ctx) => c.page.evaluate(() => (globalThis as unknown as { __coysTour?: { end(): void } }).__coysTour?.end());
 
 async function waitEggs(c: Ctx, n: number, ms: number): Promise<void> {
   const t = Date.now();
@@ -205,7 +209,7 @@ async function collectEgg(c: Ctx): Promise<boolean> {
 }
 
 /** Opens the waiting card from the agent whose name holds this word. */
-async function openCard(c: Ctx, who: RegExp): Promise<boolean> {
+export async function openCard(c: Ctx, who: RegExp): Promise<boolean> {
   const items = c.page.locator('[data-ui="side"] button');
   const n = await items.count();
   for (let i = 0; i < n; i++) {
@@ -223,7 +227,7 @@ async function openCard(c: Ctx, who: RegExp): Promise<boolean> {
 }
 
 /** Counters on the open card (price steps up or down), then waits for the agent's answer. */
-async function counter(c: Ctx, dir: 'Higher' | 'Lower', steps: number, kind = 'counter'): Promise<void> {
+export async function counter(c: Ctx, dir: 'Higher' | 'Lower', steps: number, kind = 'counter'): Promise<void> {
   for (let i = 0; i < steps; i++) {
     await c.click(`[aria-label="${dir}"]`, 'step', dir);
     await pause(250);
@@ -560,32 +564,35 @@ const SCENES: Record<string, (c: Ctx, server: LocalServer) => Promise<void>> = {
   },
 };
 
-const order = ONLY.length ? ONLY : Object.keys(SCENES);
-mkdirSync(OUT, { recursive: true });
-const server = await startLocal({ daySeconds: DAY_SECONDS, log: (l) => /\[(chain|day)\]/.test(l) && process.env.DEMO_VERBOSE && console.log(l) });
-const browser = await chromium.launch({ headless: true, args: ['--disable-sync', '--no-first-run', '--disable-extensions', '--hide-scrollbars'] });
-try {
-  for (const name of order) {
-    const scene = SCENES[name];
-    if (!scene) throw new Error(`no scene ${name}`);
-    console.log(`scene ${name}...`);
-    const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-    await ctx.addInitScript(CURSOR);
-    const page = await ctx.newPage();
-    const cdp = await ctx.newCDPSession(page);
-    const rec = new Recorder(cdp);
-    await rec.start();
-    try {
-      await scene(makeCtx(page, rec), server);
-    } catch (err) {
-      console.log(`scene ${name} stopped: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
-      rec.end();
+// run as a script (clips in scripts/graph-media/ import the recorder and helpers above)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const order = ONLY.length ? ONLY : Object.keys(SCENES);
+  mkdirSync(OUT, { recursive: true });
+  const server = await startLocal({ daySeconds: DAY_SECONDS, log: (l) => /\[(chain|day)\]/.test(l) && process.env.DEMO_VERBOSE && console.log(l) });
+  const browser = await chromium.launch({ headless: true, args: ['--disable-sync', '--no-first-run', '--disable-extensions', '--hide-scrollbars'] });
+  try {
+    for (const name of order) {
+      const scene = SCENES[name];
+      if (!scene) throw new Error(`no scene ${name}`);
+      console.log(`scene ${name}...`);
+      const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+      await ctx.addInitScript(CURSOR);
+      const page = await ctx.newPage();
+      const cdp = await ctx.newCDPSession(page);
+      const rec = new Recorder(cdp);
+      await rec.start();
+      try {
+        await scene(makeCtx(page, rec), server);
+      } catch (err) {
+        console.log(`scene ${name} stopped: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+        rec.end();
+      }
+      await cdp.send('Page.stopScreencast').catch(() => undefined);
+      await ctx.close();
     }
-    await cdp.send('Page.stopScreencast').catch(() => undefined);
-    await ctx.close();
+  } finally {
+    await browser.close();
+    await server.stop();
   }
-} finally {
-  await browser.close();
-  await server.stop();
+  process.exit(0);
 }
-process.exit(0);

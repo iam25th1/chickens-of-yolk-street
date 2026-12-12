@@ -1,6 +1,5 @@
 {
   "title": "weekly-strategy input",
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "agent": {
@@ -108,10 +107,7 @@
       "type": "object",
       "properties": {
         "supplyOverDemand": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
+          "type": "number"
         },
         "slope": {
           "type": "number"

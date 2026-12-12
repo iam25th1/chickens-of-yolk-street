@@ -1,0 +1,491 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "day": {
+      "type": "integer",
+      "description": "In-game day"
+    },
+    "agent": {
+      "type": "object",
+      "description": "Acting market participant",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Agent name"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Agent kind"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "rival",
+            "supplier",
+            "buyer"
+          ],
+          "description": "Market role"
+        },
+        "persona": {
+          "type": "string",
+          "description": "Voice and behavioral limits"
+        },
+        "concession": {
+          "type": "number",
+          "description": "Willingness to concede, zero to one"
+        },
+        "pride": {
+          "type": "number",
+          "description": "Pride, zero to one"
+        },
+        "cash": {
+          "type": "number",
+          "description": "Cash in coins"
+        },
+        "struggling": {
+          "type": "boolean",
+          "description": "Cash below comfort line"
+        },
+        "stock": {
+          "type": "object",
+          "description": "Inventory by tier or grade; null for unused keys",
+          "additionalProperties": false,
+          "properties": {
+            "cheap": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "standard": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "premium": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "white": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "cream": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "brown": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "golden": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cheap",
+            "standard",
+            "premium",
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ]
+        },
+        "reasons": {
+          "type": "array",
+          "description": "Recent public lines",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "role",
+        "persona",
+        "concession",
+        "pride",
+        "cash",
+        "struggling",
+        "stock",
+        "reasons"
+      ]
+    },
+    "market": {
+      "type": "object",
+      "description": "Street market snapshot",
+      "additionalProperties": false,
+      "properties": {
+        "multiplier": {
+          "type": "number",
+          "description": "Current price divided by base price"
+        },
+        "prices": {
+          "type": "object",
+          "description": "Egg prices by grade",
+          "additionalProperties": false,
+          "properties": {
+            "white": {
+              "type": "number"
+            },
+            "cream": {
+              "type": "number"
+            },
+            "brown": {
+              "type": "number"
+            },
+            "golden": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ]
+        },
+        "reference": {
+          "type": "number",
+          "description": "Daily desired supply"
+        },
+        "supplyYesterday": {
+          "type": "number",
+          "description": "Yesterday's supply"
+        },
+        "supplyOverDemand": {
+          "type": "array",
+          "description": "Closed-day supply ratios, oldest first; above one means excess",
+          "items": {
+            "type": "number"
+          }
+        },
+        "slope": {
+          "type": "number",
+          "description": "Daily multiplier change; negative is falling, positive rising"
+        },
+        "crash": {
+          "type": "boolean",
+          "description": "Market crash flag"
+        },
+        "crashAt": {
+          "type": "number",
+          "description": "Crash multiplier threshold"
+        },
+        "aiFarms": {
+          "type": "integer",
+          "description": "AI farm count"
+        },
+        "playerFarms": {
+          "type": "integer",
+          "description": "Player farm count"
+        }
+      },
+      "required": [
+        "multiplier",
+        "prices",
+        "reference",
+        "supplyYesterday",
+        "supplyOverDemand",
+        "slope",
+        "crash",
+        "crashAt",
+        "aiFarms",
+        "playerFarms"
+      ]
+    },
+    "own": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Own farm for a rival, otherwise null",
+      "additionalProperties": false,
+      "properties": {
+        "hens": {
+          "type": "integer",
+          "description": "Hen count"
+        },
+        "capacity": {
+          "type": "integer",
+          "description": "Farm capacity"
+        },
+        "eggs": {
+          "type": "object",
+          "description": "Egg inventory by grade",
+          "additionalProperties": false,
+          "properties": {
+            "white": {
+              "type": "integer"
+            },
+            "cream": {
+              "type": "integer"
+            },
+            "brown": {
+              "type": "integer"
+            },
+            "golden": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "white",
+            "cream",
+            "brown",
+            "golden"
+          ]
+        },
+        "feedKg": {
+          "type": "number",
+          "description": "Feed kilograms"
+        },
+        "feedTier": {
+          "type": "string",
+          "enum": [
+            "cheap",
+            "standard",
+            "premium"
+          ],
+          "description": "Current feed tier"
+        },
+        "owes": {
+          "type": "number",
+          "description": "Outstanding debt in coins"
+        }
+      },
+      "required": [
+        "hens",
+        "capacity",
+        "eggs",
+        "feedKg",
+        "feedTier",
+        "owes"
+      ]
+    },
+    "targets": {
+      "type": "array",
+      "description": "Up to four public farm records",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "farm": {
+            "type": "string",
+            "description": "Public farm name"
+          },
+          "owner": {
+            "type": "string",
+            "enum": [
+              "player",
+              "agent"
+            ],
+            "description": "Owner category"
+          },
+          "hens": {
+            "type": "integer",
+            "description": "Hen count"
+          },
+          "eggsPerDay": {
+            "type": "number",
+            "description": "Daily egg production"
+          },
+          "feedDays": {
+            "type": "number",
+            "description": "Days of feed remaining"
+          },
+          "listed": {
+            "type": "integer",
+            "description": "Eggs listed"
+          },
+          "contract": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Contract information, null if none"
+          }
+        },
+        "required": [
+          "farm",
+          "owner",
+          "hens",
+          "eggsPerDay",
+          "feedDays",
+          "listed",
+          "contract"
+        ]
+      }
+    },
+    "last": {
+      "type": "object",
+      "description": "Prior model decision snapshot",
+      "additionalProperties": false,
+      "properties": {
+        "multiplier": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Prior price multiplier, null on first look"
+        },
+        "daysAgo": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Days since prior decision, null on first look"
+        },
+        "state": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Prior state, null on first look",
+          "additionalProperties": false,
+          "properties": {
+            "market": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "over",
+                "even",
+                "under",
+                null
+              ]
+            },
+            "cash": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "low",
+                "thin",
+                "ok",
+                null
+              ]
+            },
+            "stock": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "short",
+                "full",
+                "ok",
+                null
+              ]
+            }
+          },
+          "required": [
+            "market",
+            "cash",
+            "stock"
+          ]
+        }
+      },
+      "required": [
+        "multiplier",
+        "daysAgo",
+        "state"
+      ]
+    },
+    "rules": {
+      "type": "object",
+      "description": "Game limits and costs",
+      "additionalProperties": false,
+      "properties": {
+        "decisionFee": {
+          "type": "number",
+          "description": "Model decision fee in coins"
+        },
+        "coinReserve": {
+          "type": "number",
+          "description": "Cash reserve in coins"
+        },
+        "bagPrices": {
+          "type": "object",
+          "description": "Coin cost per bag by tier",
+          "additionalProperties": false,
+          "properties": {
+            "cheap": {
+              "type": "number"
+            },
+            "standard": {
+              "type": "number"
+            },
+            "premium": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cheap",
+            "standard",
+            "premium"
+          ]
+        },
+        "maxBags": {
+          "type": "integer",
+          "description": "Game bag limit"
+        },
+        "maxQty": {
+          "type": "integer",
+          "description": "Game quantity limit"
+        },
+        "offerKinds": {
+          "type": "array",
+          "description": "Offers permitted for the role",
+          "items": {
+            "type": "string",
+            "enum": [
+              "undercut",
+              "buyout-offer",
+              "feed-deal",
+              "credit-terms",
+              "bulk-order",
+              "premium-order",
+              "standing-contract",
+              "glut-warning"
+            ]
+          }
+        }
+      },
+      "required": [
+        "decisionFee",
+        "coinReserve",
+        "bagPrices",
+        "maxBags",
+        "maxQty",
+        "offerKinds"
+      ]
+    }
+  },
+  "required": [
+    "day",
+    "agent",
+    "market",
+    "own",
+    "targets",
+    "last",
+    "rules"
+  ]
+}

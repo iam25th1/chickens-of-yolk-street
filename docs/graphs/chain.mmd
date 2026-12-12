@@ -15,14 +15,16 @@ flowchart LR
   d_skip_check["SKIP CHECK<br/>code, no model"]:::script
   d_regime{"MARKET REGIME<br/>Jev: GLUT, BALANCED, SHORTAGE, CRASH"}:::decision
   d_move{"PICK MOVE<br/>Jev: HOLD, SELL, BUY_FEED, OFFER"}:::decision
+  d_route_move["ROUTE MOVE<br/>code, no model"]:::script
   d_fill("FILL NUMBERS<br/>gpt-6-luna, effort minimal"):::agent
   d_check_action["CHECK ACTION<br/>code, no model"]:::script
   d_read_snapshot --> d_skip_check
   d_skip_check -->|go| d_regime
   d_skip_check -->|skip| d_check_action
   d_regime --> d_move
-  d_move -->|SELL, BUY_FEED, OFFER| d_fill
-  d_move -->|HOLD| d_check_action
+  d_move --> d_route_move
+  d_route_move -->|SELL, BUY_FEED, OFFER| d_fill
+  d_route_move -->|HOLD| d_check_action
   d_fill --> d_check_action
   end
   subgraph H["HAGGLE ROUND (a player's real counter)"]

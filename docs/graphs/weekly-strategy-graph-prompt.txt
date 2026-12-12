@@ -5,7 +5,7 @@ INPUT
 - week: fromDay, toDay, cashStart, cashNow, deals, refusals (deals and refusals with farms), bustsSeen (farms that went bust), multiplierLow and multiplierHigh (the egg price range against the base price), glutDays (days the market closed at or under the crash line).
 - lastNote: its note from last week, or null.
 - reasons: its last public lines.
-- trend: supplyOverDemand (the last closed days; above 1 means more eggs than wanted) and slope (price change per day).
+- trend: supplyOverDemand (one number: the mean supply over demand of the last closed days; above 1 means more eggs than wanted) and slope (price change per day).
 - rules: minChars and maxChars of the note.
 
 STEP 1. Week summary (code). Compute cashChange = cashNow - cashStart (2 decimals), cashChangePct = cashChange / cashStart (0 when cashStart is 0), dealRate = deals / (deals + refusals) (0 when both are 0), and verdict: GOOD when cashChangePct is above 0.05, BAD when under -0.05, else FLAT. Pass the numbers on with the persona.

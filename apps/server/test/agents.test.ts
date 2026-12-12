@@ -337,7 +337,8 @@ describe('model decisions', () => {
     await decide(ctx('bakery'), opts);
     const third = await decide(ctx('bakery'), opts);
     expect(calls).toHaveLength(1);
-    expect(third).toMatchObject({ brain: 'rules', fallback: true });
+    // the second found the cap reached (a fallback); after that no model path is open: held on the rules
+    expect(third).toMatchObject({ brain: 'rules', fallback: false });
     await db.close();
   });
 

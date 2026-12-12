@@ -1,0 +1,117 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "object",
+      "description": "Negotiating agent",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Agent name"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Agent kind"
+        },
+        "persona": {
+          "type": "string",
+          "description": "How the agent talks"
+        },
+        "concession": {
+          "type": "number",
+          "description": "Willingness to give ground, from zero to one"
+        },
+        "pride": {
+          "type": "number",
+          "description": "Sensitivity to insult, from zero to one"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "persona",
+        "concession",
+        "pride"
+      ]
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "agent_buys",
+        "agent_sells"
+      ],
+      "description": "Whether the agent pays or receives coins"
+    },
+    "item": {
+      "type": "string",
+      "description": "Item being traded"
+    },
+    "opening": {
+      "type": "number",
+      "description": "Opening coins per unit"
+    },
+    "floor": {
+      "type": "number",
+      "description": "Private walk-away coins per unit"
+    },
+    "ask": {
+      "type": "number",
+      "description": "Player's requested coins per unit"
+    },
+    "round": {
+      "type": "integer",
+      "description": "Counters already made"
+    },
+    "maxRounds": {
+      "type": "integer",
+      "description": "Maximum counters allowed"
+    },
+    "maxAskStretch": {
+      "type": "number",
+      "description": "Opening-price deviation share above which the ask is insulting"
+    },
+    "goodwill": {
+      "type": "object",
+      "description": "Shared negotiation history",
+      "additionalProperties": false,
+      "properties": {
+        "deals": {
+          "type": "integer",
+          "description": "Completed deals"
+        },
+        "refusals": {
+          "type": "integer",
+          "description": "Refusals"
+        },
+        "hagglesWon": {
+          "type": "integer",
+          "description": "Haggles won"
+        },
+        "hagglesLost": {
+          "type": "integer",
+          "description": "Haggles lost"
+        }
+      },
+      "required": [
+        "deals",
+        "refusals",
+        "hagglesWon",
+        "hagglesLost"
+      ]
+    }
+  },
+  "required": [
+    "agent",
+    "side",
+    "item",
+    "opening",
+    "floor",
+    "ask",
+    "round",
+    "maxRounds",
+    "maxAskStretch",
+    "goodwill"
+  ]
+}

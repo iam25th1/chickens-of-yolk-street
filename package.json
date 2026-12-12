@@ -28,7 +28,10 @@
     "commit-provenance": "tsx scripts/commit-provenance.ts",
     "release-chain-days": "tsx scripts/release-chain-days.ts",
     "settle-late-days": "tsx scripts/settle-late-days.ts",
-    "graph-docs": "tsx scripts/graph-media/docs.ts"
+    "graph-docs": "tsx scripts/graph-media/docs.ts",
+    "graph-media": "tsx scripts/graph-media/data.ts && tsx scripts/graph-media/diagrams.ts && tsx scripts/graph-media/kit.ts && tsx scripts/graph-media/scan.ts",
+    "graph-media:clips": "tsx scripts/graph-media/clips.ts",
+    "graph-media:figures": "tsx scripts/graph-media/figures.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

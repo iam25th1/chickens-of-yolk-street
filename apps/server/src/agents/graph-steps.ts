@@ -23,6 +23,11 @@ export type Move = (typeof MOVES)[number];
 export const COIN_RESERVE = 5;
 /** Farms the graph sees at most: the ones an offer could go to first. */
 export const GRAPH_TARGETS = 4;
+/** agent.stock carries every feed tier and egg grade (null where it does not apply). */
+export const STOCK_KEYS = [...FEED_TIERS, ...EGG_GRADES] as const;
+export type StockKey = (typeof STOCK_KEYS)[number];
+/** targets[].contract when the farm has a standing contract with this agent. */
+export const CONTRACT_NOTE = 'standing contract with this agent';
 /** In-game days without a model decision after which a day is never skipped (40: about two real hours). */
 export const STALE_DAYS = 40;
 
@@ -58,7 +63,8 @@ const SHARE: Record<Offer['kind'], [number, number]> = {
 
 export interface AgentDayInput {
   day: number;
-  agent: { name: string; kind: string; role: AgentRole; persona: string; concession: number; pride: number; cash: number; struggling: boolean; stock: Record<string, number>; reasons: string[] };
+  /** stock: every feed tier and egg grade, null where it does not apply (the shape the console's graph takes). */
+  agent: { name: string; kind: string; role: AgentRole; persona: string; concession: number; pride: number; cash: number; struggling: boolean; stock: Record<StockKey, number | null>; reasons: string[] };
   market: {
     multiplier: number;
     prices: Record<EggGrade, number>;
@@ -72,7 +78,8 @@ export interface AgentDayInput {
     playerFarms: number;
   };
   own: { hens: number; capacity: number; eggs: Record<EggGrade, number>; feedKg: number; feedTier: FeedTier; owes: number } | null;
-  targets: { farm: string; owner: 'player' | 'agent'; hens: number; eggsPerDay: number; feedDays: number; listed: number; contract: boolean }[];
+  /** contract: a standing contract with this agent, described, or null. */
+  targets: { farm: string; owner: 'player' | 'agent'; hens: number; eggsPerDay: number; feedDays: number; listed: number; contract: string | null }[];
   last: { multiplier: number | null; daysAgo: number | null; state: GateState | null };
   rules: { decisionFee: number; coinReserve: number; bagPrices: Record<FeedTier, number>; maxBags: number; maxQty: number; offerKinds: readonly string[] };
 }
@@ -90,7 +97,7 @@ export function agentDayInput(c: AgentContext, seen: { lastModelMultiplier?: num
       eggsPerDay: Math.round(f.dailyEggs),
       feedDays: r2(f.feedDays),
       listed: f.sells.reduce((n, o) => n + o.qty, 0),
-      contract: f.hasContractWithMe,
+      contract: f.hasContractWithMe ? CONTRACT_NOTE : null,
     }));
   const own = c.own;
   return {
@@ -104,7 +111,7 @@ export function agentDayInput(c: AgentContext, seen: { lastModelMultiplier?: num
       pride: p.pride,
       cash: Math.round(c.agent.cash * 10) / 10,
       struggling: c.agent.struggling,
-      stock: Object.fromEntries(Object.entries(c.agent.stock).map(([k, v]) => [k, Math.round(v)])),
+      stock: Object.fromEntries(STOCK_KEYS.map((k) => [k, typeof c.agent.stock[k] === 'number' ? Math.round(c.agent.stock[k]) : null])) as Record<StockKey, number | null>,
       reasons: c.agent.reasons.slice(-2),
     },
     market: {
@@ -177,7 +184,7 @@ export function readSnapshot(input: AgentDayInput): Snapshot {
   const role = input.agent.role;
   const own = input.own;
   const eggs = own ? sum(own.eggs) : 0;
-  const stock = role === 'rival' ? eggs : sum(input.agent.stock);
+  const stock = role === 'rival' ? eggs : Object.values(input.agent.stock).reduce<number>((n, v) => n + (v ?? 0), 0);
   const layPerDay = own ? Math.max(1, own.hens * 0.8) : 1;
   const coinBuffer = r2(input.agent.cash - COIN_RESERVE);
   const feedDays = own ? r2((own.feedKg * 1000) / Math.max(1, own.hens * feedGramsPerHenDay())) : 0;
@@ -531,7 +538,8 @@ export interface WeeklyInput {
   week: WeekNumbers;
   lastNote: string | null;
   reasons: string[];
-  trend: { supplyOverDemand: number[]; slope: number };
+  /** supplyOverDemand: the mean of the last closed days (one number: the shape the console's graph takes). */
+  trend: { supplyOverDemand: number; slope: number };
   rules: { minChars: number; maxChars: number };
 }
 
@@ -540,7 +548,7 @@ export const weeklyInput = (c: AgentContext, week: WeekNumbers): WeeklyInput => 
   week,
   lastNote: c.agent.reflection,
   reasons: c.agent.reasons.slice(-3),
-  trend: { supplyOverDemand: c.market.trend.supplyOverDemand.map(r2), slope: r2(c.market.trend.slope) },
+  trend: { supplyOverDemand: c.market.trend.supplyOverDemand.length ? r2(c.market.trend.supplyOverDemand.reduce((n, x) => n + x, 0) / c.market.trend.supplyOverDemand.length) : 1, slope: r2(c.market.trend.slope) },
   rules: { minChars: 20, maxChars: 400 },
 });
 

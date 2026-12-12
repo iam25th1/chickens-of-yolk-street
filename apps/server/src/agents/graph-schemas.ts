@@ -22,7 +22,7 @@ export const agentDayIn = z.strictObject({
     pride: num,
     cash: num,
     struggling: z.boolean(),
-    stock: z.record(z.string(), num),
+    stock: z.strictObject({ cheap: int.nullable(), standard: int.nullable(), premium: int.nullable(), white: int.nullable(), cream: int.nullable(), brown: int.nullable(), golden: int.nullable() }),
     reasons: z.array(z.string()),
   }),
   market: z.strictObject({
@@ -47,7 +47,7 @@ export const agentDayIn = z.strictObject({
       owes: num,
     })
     .nullable(),
-  targets: z.array(z.strictObject({ farm: z.string(), owner: z.enum(['player', 'agent']), hens: int, eggsPerDay: int, feedDays: num, listed: int, contract: z.boolean() })).max(4),
+  targets: z.array(z.strictObject({ farm: z.string(), owner: z.enum(['player', 'agent']), hens: int, eggsPerDay: int, feedDays: num, listed: int, contract: z.string().nullable() })).max(4),
   last: z.strictObject({
     multiplier: num.nullable(),
     daysAgo: int.nullable(),
@@ -101,7 +101,7 @@ export const weeklyIn = z.strictObject({
   week: z.strictObject({ fromDay: int, toDay: int, cashStart: num, cashNow: num, deals: int, refusals: int, bustsSeen: int, multiplierLow: num, multiplierHigh: num, glutDays: int }),
   lastNote: z.string().nullable(),
   reasons: z.array(z.string()),
-  trend: z.strictObject({ supplyOverDemand: z.array(num), slope: num }),
+  trend: z.strictObject({ supplyOverDemand: num, slope: num }),
   rules: z.strictObject({ minChars: int, maxChars: int }),
 });
 

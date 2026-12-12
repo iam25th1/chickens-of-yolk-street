@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { GRAPHS } from '@coys/shared';
 import { overflowing } from './overflow';
 import { sizes } from './sizes';
 import { startTestServer, type TestServer } from './server';
@@ -89,7 +90,7 @@ describe('HOW AGENTS THINK', () => {
         expect(await page.locator('[data-ui="brain-line"]').innerText()).toMatch(/^AGENT DECISIONS RUN ON SERV REASONING BY OPENSERV THROUGH GRAPH SHARDING GRAPHS/);
         expect(await page.locator('[data-ui="brain-totals"]').innerText()).toMatch(/TODAY 7 DECISIONS \(5 GRAPH, 1 PLAIN, 1 RULES\)/);
         expect(await page.locator('[data-ui="brain-totals"]').innerText()).toMatch(/\d+% OF STEPS RAN AS CODE/);
-        expect(await page.locator('.brain-node').count()).toBe(6);
+        expect(await page.locator('.brain-node').count()).toBe(GRAPHS['agent-day'].nodes.length);
         await check('open');
         // each graph draws with no node over another
         for (const g of ['HAGGLE ROUND', 'WEEKLY STRATEGY', 'RIVAL ENTRY', 'AGENT DAY']) {
@@ -104,7 +105,7 @@ describe('HOW AGENTS THINK', () => {
           page.evaluate(() =>
             [...document.querySelectorAll<HTMLElement>('.brain-node')].filter((n) => getComputedStyle(n).backgroundColor !== 'rgb(227, 204, 150)').map((n) => n.dataset.node),
           );
-        await expect.poll(lit, { timeout: 5000 }).toEqual(['read_snapshot', 'skip_check', 'regime', 'move', 'fill', 'check_action']);
+        await expect.poll(lit, { timeout: 5000 }).toEqual(['read_snapshot', 'skip_check', 'regime', 'move', 'route_move', 'fill', 'check_action']);
         expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-node="regime"]') as Element).backgroundColor)).toBe('rgb(242, 201, 76)');
         expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-node="fill"]') as Element).backgroundColor)).toBe('rgb(90, 167, 216)');
         // the hand-off: the haggle-round graph, lit along respond and counter

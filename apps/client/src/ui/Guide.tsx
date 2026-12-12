@@ -113,7 +113,12 @@ export function ToastArea({ farm, rect, offline = false, covered = false }: { fa
   useLayoutEffect(() => setFit(lines), [newest, lines, rect.w, h]);
   useLayoutEffect(() => {
     const el = box.current;
-    if (el && el.scrollHeight > el.clientHeight + 1 && fit > 1) setFit(fit - 1);
+    if (!el || fit <= 1) return;
+    // the stack grows upward (column-reverse): a toast pushed past the zone's top edge is cut off even
+    // when the browser does not count it in scrollHeight, so the children's own edges are checked too
+    const top = el.getBoundingClientRect().top;
+    const cut = el.scrollHeight > el.clientHeight + 1 || Array.from(el.children).some((c) => c.getBoundingClientRect().top < top - 0.5);
+    if (cut) setFit(fit - 1);
   }, [fit, newest, lines, rect.w, h]);
   return (
     <div ref={box} className="toasts zone" data-ui="toasts" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>

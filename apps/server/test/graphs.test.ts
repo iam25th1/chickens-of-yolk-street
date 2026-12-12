@@ -124,7 +124,7 @@ describe('agent-day through its graph', () => {
     const [row] = await rows(s.db);
     expect(row).toMatchObject({ graph: 'agent-day', path: 'graph', agent_name: c.agent.name, request_id: 'run-test-1', chain_id: null });
     const steps = (typeof row?.steps === 'string' ? JSON.parse(row.steps) : row?.steps) as { node: string; type: string; pick?: string }[];
-    expect(steps.map((x) => x.node)).toEqual(['read_snapshot', 'skip_check', 'regime', 'move', 'fill', 'check_action']);
+    expect(steps.map((x) => x.node)).toEqual(['read_snapshot', 'skip_check', 'regime', 'move', 'route_move', 'fill', 'check_action']);
     expect(steps.map((x) => x.type)).toEqual(GRAPHS['agent-day'].nodes.map((n) => n.type));
     expect(steps.find((x) => x.node === 'move')?.pick).toBe('OFFER');
     expect(steps.find((x) => x.node === 'check_action')).toMatchObject({ out: expect.stringMatching(/clamped .*qty.*priceShare|clamped .*priceShare/) });
@@ -154,9 +154,12 @@ describe('agent-day through its graph', () => {
     expect(r.decision).toEqual(ruleDecision(bakery()));
     expect(s.opts.graphs?.status()['agent-day']).toMatchObject({ state: 'paused', lastStatus: 502 });
     expect((await rows(s.db))[0]).toMatchObject({ path: 'rules', why: expect.stringMatching(/graph 502; plain SERV unavailable/) });
-    // the next decision tries neither (both paused): rules at once, no request
+    // the next decision tries neither (both paused): held on the rules at once, no request, no trace
+    const held = (await s.opts.budget.usage()).skipped;
     await decide(bakery(), s.opts);
     expect([s.graphCalls.length, s.servCalls.length]).toEqual([1, 1]);
+    expect(await rows(s.db)).toHaveLength(1);
+    expect((await s.opts.budget.usage()).skipped).toBe(held + 1);
     expect((await s.opts.budget.providerUsage()).graph).toMatchObject({ calls: 0, failures: 1 });
     await s.db.close();
   });

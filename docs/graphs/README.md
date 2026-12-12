@@ -23,7 +23,7 @@ game runs agent-day's skip check before any call, so an ordinary day never reach
 |---|---|---|---|
 | What it is | generated JavaScript in a sandbox: no network, no model, no cost | picks a branch: answers only with booleans and string enums | an LLM step on its own model and reasoning effort |
 | Used here for | the snapshot, bounds, margins, sums, counts, clamps, checks, picks from config | market regime, the day's move, accept/counter/walk, enter/wait | the numbers and the public line inside hard bounds (`gpt-6-luna`), the weekly note (`gpt-5.4-mini`) and its check (`gpt-6-luna`) |
-| Nodes | 9 of 17 | 4 of 17 | 4 of 17 |
+| Nodes | 10 of 18 | 4 of 18 | 4 of 18 |
 
 Every script step is mirrored in the game's code (`apps/server/src/agents/graph-steps.ts`): agent-day's
 snapshot and skip check run before the call (a day that would be skipped costs nothing), and every
@@ -36,7 +36,8 @@ node-table files here from it.
 1. Open console.openserv.ai and sign in. Open **Graphs**, then **New graph**.
 2. Paste the whole of `<name>-graph-prompt.txt` as the system prompt, as it is.
 3. Add the output schema: paste `<name>.output.schema.json` under **Output schema** (it is then marked
-   Custom). The game does not send a schema of its own.
+   Custom). The game does not send a schema of its own. The files carry no `$schema` or `$id` line: the
+   console refuses a schema that has one (`npm run graph-docs` leaves them out).
 4. Leave the agent model at **`gpt-6-luna`**. Decision steps run on Jev whatever model is picked.
 5. Name it as the graph (`agent-day`, `haggle-round`, `weekly-strategy`, `rival-entry`) and press
    **Generate**. Generation takes a few minutes.
@@ -48,6 +49,26 @@ node-table files here from it.
    id, and the old one answers 404.
 8. Put the four ids in the server's environment as `GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`,
    `GRAPH_WEEKLY_ID` and `GRAPH_RIVAL_ENTRY_ID`, and restart the server.
+
+## What the console added when it built them
+
+- **agent-day has seven steps, not six.** The console put a script step, `route_move`, between the move
+  decision and the fill step: it sends a HOLD straight to the check and the other moves on to the fill.
+  It is in the design, the node table, the diagrams and the trace the game stores. The console names the
+  steps around it `choose_move`, `fill_action_details` and `check_and_format_action`; the game keeps its
+  own short names (`move`, `fill`, `check_action`).
+- **Each graph checks its input against an input schema the console wrote from the prompt**, and answers
+  400 before the run starts when the input does not match. Two of them read the prompt more strictly
+  than the game first sent: agent-day wants every stock key (`cheap`, `standard`, `premium`, `white`,
+  `cream`, `brown`, `golden`, null where it does not apply) and a target's `contract` as a string or null;
+  weekly-strategy wants `trend.supplyOverDemand` as one number (the mean of the last closed days). The
+  game now sends exactly those shapes, the prompts here say so, and the console's four schemas are kept
+  in `apps/server/test/fixtures/console-input/`, where a test holds every input the game builds to them.
+- **A run needs credits above its estimated maximum cost, not its real cost.** Before a run SERV checks
+  that the balance covers the graph's worst case (a 402 otherwise, and the game falls back to the plain
+  SERV call). Measured on 2026-12-11: agent-day 10.25 USD, haggle-round 10.24 USD, weekly-strategy 22.18
+  USD; rival-entry ran on a balance of 9.83 USD. `max_output_tokens` on the request does not lower the
+  estimate. A real run costs a small fraction of a cent to a few cents.
 
 If the console makes a step a different type than its node table says (for example a decision where
 the table has a script), note which, and adjust the prompt's wording for that step: "choose exactly one

@@ -74,7 +74,7 @@ The game still bounds every number when it applies a decision (price bands, stoc
 `graph-steps.ts`, `graph-schemas.ts`; designs in `packages/shared/src/graphs.ts` and
 [docs/graphs/](graphs/)). Four graphs built in the OpenServ console and called by their `gr_` id as the
 model on SERV's Responses API (`POST /v1/responses`, the input as JSON in `instructions`):
-**agent-day** (6 nodes: 3 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
+**agent-day** (7 nodes: 4 script, 2 Jev decision, 1 agent on `gpt-6-luna`), **haggle-round** (4: 2, 1, 1),
 **weekly-strategy** (4: 2 script, 2 agent: `gpt-5.4-mini` writes, `gpt-6-luna` checks) and
 **rival-entry** (3: 2 script, 1 Jev decision). Each is used only when its id is set
 (`GRAPH_AGENT_DAY_ID`, `GRAPH_HAGGLE_ID`, `GRAPH_WEEKLY_ID`, `GRAPH_RIVAL_ENTRY_ID`; never logged).
@@ -86,6 +86,18 @@ when a player counters it and code cannot settle the ask alone (an ask on the ag
 is accepted, an insult walks), haggle-round answers it then (`Game.counterAnswer`, at most 8 s, else
 the rules), and its run is recorded on that decision.
 rival-entry replaces the entry rule's coin flip when a new AI farm could open.
+
+**As the console built them** (2026-12-11). The console added a script step to agent-day, `route_move`
+(a HOLD goes straight to the check, the other moves on to the fill), so it has seven steps. Each graph
+checks its run input against an input schema the console wrote from the prompt and answers 400 when it
+does not match: the game sends exactly those shapes (every stock key, null where it does not apply; a
+target's `contract` as a string or null; weekly `trend.supplyOverDemand` as one number), and a test
+holds every input it builds to the console's four schemas (`apps/server/test/console-schemas.test.ts`).
+SERV runs a graph only when the balance covers the graph's estimated maximum cost (measured: agent-day
+10.25 USD, haggle-round 10.24, weekly-strategy 22.18; rival-entry ran on 9.83), not its real cost; below
+that it answers 402 and the game falls back to the plain SERV call. When neither the graph nor plain
+SERV can run (paused, the cap reached, the close's model time spent), a day that passes the gate is
+held on the rules with no call and no trace.
 
 **Then one plain SERV call** (`apps/server/src/ai/serv.ts`, OpenServ's OpenAI-compatible API at
 `https://inference-api.openserv.ai/v1`: a system message always present, `max_completion_tokens`,

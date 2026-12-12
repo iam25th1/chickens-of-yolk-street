@@ -1,7 +1,8 @@
 # X post draft: Graph Sharding
 
 Draft only: nothing is posted from here; 25TH posts. Figures in brackets are filled from the media
-kit's `summary.json` before posting.
+kit's `summary.json` before posting (`~/Documents/coys-graphs-media/data/summary.json`; the share of
+steps run as code needs live graph runs, so refresh the kit with `npm run graph-media` first).
 
 ## Post (under 280 characters)
 
@@ -15,7 +16,7 @@ kit's `summary.json` before posting.
 
 > 1/ Every AI farm, supplier and buyer used to send one big prompt per decision. Now each decision is split into steps of the right kind: scripts for the arithmetic and the checks, Jev decisions for picking from a fixed list, and a small model only where a step needs words.
 
-> 2/ agent-day: read the snapshot (code), skip if nothing changed (code), market regime (Jev), pick the move (Jev), fill price and quantity inside the bounds the code set (gpt-6-luna), check the action (code).
+> 2/ agent-day: read the snapshot (code), skip if nothing changed (code), market regime (Jev), pick the move (Jev), route it (code: a HOLD skips the model), fill price and quantity inside the bounds the code set (gpt-6-luna), check the action (code). Seven steps, four of them code.
 
 > 3/ When you counter an agent's offer, haggle-round answers: margin (code), accept, counter or walk (Jev), the counter line (gpt-6-luna, only on COUNTER), clamp (code). It is recorded on the decision that made the offer.
 

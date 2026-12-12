@@ -1,0 +1,159 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "type": "object",
+      "description": "Identity and persona of the note's author.",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Agent name."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Agent kind."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "rival",
+            "supplier",
+            "buyer"
+          ],
+          "description": "Farm, feed seller, or egg buyer, respectively."
+        },
+        "persona": {
+          "type": "string",
+          "description": "Goals, temperament, speaking style, and actions the agent never takes."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "role",
+        "persona"
+      ]
+    },
+    "week": {
+      "type": "object",
+      "description": "Facts for the closed week.",
+      "additionalProperties": false,
+      "properties": {
+        "fromDay": {
+          "type": "integer",
+          "description": "First day of the week."
+        },
+        "toDay": {
+          "type": "integer",
+          "description": "Last day of the week."
+        },
+        "cashStart": {
+          "type": "number",
+          "description": "Opening cash balance."
+        },
+        "cashNow": {
+          "type": "number",
+          "description": "Current cash balance."
+        },
+        "deals": {
+          "type": "integer",
+          "description": "Number of deals with farms."
+        },
+        "refusals": {
+          "type": "integer",
+          "description": "Number of refusals involving farms."
+        },
+        "bustsSeen": {
+          "type": "integer",
+          "description": "Number of farms observed going bust."
+        },
+        "multiplierLow": {
+          "type": "number",
+          "description": "Lowest egg price divided by base price."
+        },
+        "multiplierHigh": {
+          "type": "number",
+          "description": "Highest egg price divided by base price."
+        },
+        "glutDays": {
+          "type": "integer",
+          "description": "Number of days that closed at or below the crash line."
+        }
+      },
+      "required": [
+        "fromDay",
+        "toDay",
+        "cashStart",
+        "cashNow",
+        "deals",
+        "refusals",
+        "bustsSeen",
+        "multiplierLow",
+        "multiplierHigh",
+        "glutDays"
+      ]
+    },
+    "lastNote": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Previous weekly note, or null if none."
+    },
+    "reasons": {
+      "type": "array",
+      "description": "Most recent public lines.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "trend": {
+      "type": "object",
+      "description": "Recent closed-market trend.",
+      "additionalProperties": false,
+      "properties": {
+        "supplyOverDemand": {
+          "type": "number",
+          "description": "Recent supply-to-demand ratio; above one means excess supply."
+        },
+        "slope": {
+          "type": "number",
+          "description": "Price change per day; positive means rising, negative falling, zero unchanged."
+        }
+      },
+      "required": [
+        "supplyOverDemand",
+        "slope"
+      ]
+    },
+    "rules": {
+      "type": "object",
+      "description": "Inclusive note length limits.",
+      "additionalProperties": false,
+      "properties": {
+        "minChars": {
+          "type": "integer",
+          "description": "Minimum note characters."
+        },
+        "maxChars": {
+          "type": "integer",
+          "description": "Maximum note characters."
+        }
+      },
+      "required": [
+        "minChars",
+        "maxChars"
+      ]
+    }
+  },
+  "required": [
+    "agent",
+    "week",
+    "lastNote",
+    "reasons",
+    "trend",
+    "rules"
+  ]
+}
