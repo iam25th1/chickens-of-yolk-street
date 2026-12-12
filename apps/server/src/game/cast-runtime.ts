@@ -147,14 +147,15 @@ export interface EntryChoice {
  * The rival-entry graph's input when an unforced entry is possible now (under the cap, and eggs ran
  * short or a rival went bust lately); null otherwise (no call is worth making). Read only.
  */
-export async function entryCandidate(ctx: Ctx, seed: number): Promise<EntryInput | null> {
+export async function entryCandidate(ctx: Ctx, seed: number, burst = false): Promise<EntryInput | null> {
   const e = ECONOMY.agents.entry;
   const counts = await aiFarmCounts(ctx.q);
-  if (counts.open < e.minAiFarms || counts.open + counts.pending >= counts.cap) return null;
+  // a manual burst checks the live signals whatever they are (the entry rule still decides at the close)
+  if (!burst && (counts.open < e.minAiFarms || counts.open + counts.pending >= counts.cap)) return null;
   const closed = await ctx.q.query('SELECT supply, reference FROM market_days WHERE closed_at IS NOT NULL ORDER BY day DESC LIMIT $1', [e.scarceDays]);
   const scarce = closed.length === e.scarceDays && closed.every((d) => d.reference !== null && num(d.supply) < num(d.reference));
   const [bust] = await ctx.q.query(`SELECT name FROM agents WHERE role = 'rival' AND status = 'bust' AND bust_day >= $1 ORDER BY bust_day DESC LIMIT 1`, [ctx.day - e.bustLookbackDays]);
-  if (!scarce && !bust) return null;
+  if (!burst && !scarce && !bust) return null;
   const openKeys = (await ctx.q.query<{ entrant_key: string }>(`SELECT entrant_key FROM agents WHERE status = 'open' AND entrant_key IS NOT NULL`)).map((r) => r.entrant_key);
   const free = ENTRANTS.filter((x) => !openKeys.includes(x.key));
   const taken = (await ctx.q.query<{ name: string }>('SELECT name FROM farms WHERE bust_day IS NULL')).map((r) => r.name);
@@ -452,9 +453,10 @@ export async function weekNow(ctx: Ctx, agent: AgentRow): Promise<WeekStart> {
  * started: its cash then and now, deals and refusals since, the busts it saw, and the market's
  * range. Null when no reflection is due (or its week has not started yet).
  */
-export async function weekToReflect(ctx: Ctx, agent: AgentRow): Promise<{ week: WeekNumbers; now: WeekStart } | null> {
+export async function weekToReflect(ctx: Ctx, agent: AgentRow, soFar = false): Promise<{ week: WeekNumbers; now: WeekStart } | null> {
   const from = agent.weekStart;
-  if (!from || ctx.day - from.day < ECONOMY.agents.reflectEveryDays) return null;
+  // soFar: the week up to today (a manual burst's note), even before it is up
+  if (!from || (!soFar && ctx.day - from.day < ECONOMY.agents.reflectEveryDays) || ctx.day <= from.day) return null;
   const now = await weekNow(ctx, agent);
   const days = await ctx.q.query('SELECT multiplier FROM market_days WHERE day >= $1 AND day <= $2', [from.day, ctx.day]);
   const ms = days.map((d) => num(d.multiplier));

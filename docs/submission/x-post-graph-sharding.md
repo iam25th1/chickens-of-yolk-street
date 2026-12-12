@@ -18,7 +18,7 @@ steps run as code needs live graph runs, so refresh the kit with `npm run graph-
 
 > 2/ agent-day: read the snapshot (code), skip if nothing changed (code), market regime (Jev), pick the move (Jev), route it (code: a HOLD skips the model), fill price and quantity inside the bounds the code set (gpt-6-luna), check the action (code). Seven steps, four of them code.
 
-> 3/ When you counter an agent's offer, haggle-round answers: margin (code), accept, counter or walk (Jev), the counter line (gpt-6-luna, only on COUNTER), clamp (code). It is recorded on the decision that made the offer.
+> 3/ When you counter an agent's offer, haggle-round answers: margin (code), accept, counter or walk (Jev), the counter line (gpt-6-luna, only on COUNTER) or the walk put together in code, clamp (code). It is recorded on the decision that made the offer.
 
 > 3b/ And most days never reach a model at all: the graph's own skip check runs in the game first, so an agent whose market, cash and stock did not change holds on its rules. Under 300 model-backed decisions a real day across every agent.
 

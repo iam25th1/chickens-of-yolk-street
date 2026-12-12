@@ -3,11 +3,14 @@ flowchart LR
   margin["MARGIN<br/>code, no model"]:::script
   respond{"RESPOND<br/>Jev: ACCEPT, COUNTER, WALK"}:::decision
   counter("COUNTER<br/>gpt-6-luna, effort low"):::agent
+  assemble_walk["ASSEMBLE WALK<br/>code, no model"]:::script
   clamp["CLAMP<br/>code, no model"]:::script
   margin --> respond
   respond -->|COUNTER| counter
-  respond -->|ACCEPT, WALK| clamp
+  respond -->|WALK| assemble_walk
+  respond -->|ACCEPT| clamp
   counter --> clamp
+  assemble_walk --> clamp
   classDef script fill:#5c9e3a,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef decision fill:#f2c94c,stroke:#2a160c,stroke-width:2px,color:#2a160c
   classDef agent fill:#5aa7d8,stroke:#2a160c,stroke-width:2px,color:#2a160c

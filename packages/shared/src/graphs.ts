@@ -193,6 +193,17 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
         row: 0,
       },
       {
+        id: 'assemble_walk',
+        type: 'script',
+        label: 'ASSEMBLE WALK',
+        model: null,
+        effort: null,
+        does: "Only on WALK: puts the walk-away answer together (the agent's last price and a closing line) with no model. The console added this step when it built the graph.",
+        why: 'Filling a fixed answer: code.',
+        col: 2,
+        row: 1,
+      },
+      {
         id: 'clamp',
         type: 'script',
         label: 'CLAMP',
@@ -207,8 +218,10 @@ export const GRAPHS: Readonly<Record<GraphName, GraphDesign>> = {
     edges: [
       { from: 'margin', to: 'respond' },
       { from: 'respond', to: 'counter', when: 'COUNTER' },
-      { from: 'respond', to: 'clamp', when: 'ACCEPT, WALK' },
+      { from: 'respond', to: 'assemble_walk', when: 'WALK' },
+      { from: 'respond', to: 'clamp', when: 'ACCEPT' },
       { from: 'counter', to: 'clamp' },
+      { from: 'assemble_walk', to: 'clamp' },
     ],
   },
   'weekly-strategy': {

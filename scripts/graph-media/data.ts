@@ -4,8 +4,9 @@
 // latency per graph, and spend per UTC day). Everything is scrubbed again on the way out (no ids of
 // agents or SERV runs, keys, emails, tokens or gr_ ids). Re-run it to refresh the kit before editing.
 //
-//   DATABASE_URL=postgres://... npx tsx scripts/graph-media/data.ts [--out ~/Documents/coys-graphs-media]
+//   npx tsx scripts/graph-media/data.ts [--out ~/Documents/coys-graphs-media]
 //
+// The database is DATABASE_URL when set, else yolkstreet's in Pier's env on this machine (never printed).
 // The connection is opened with default_transaction_read_only=on and only SELECT statements are sent.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -15,6 +16,7 @@ import { openDb } from '../../apps/server/src/db/db';
 import { scrub } from '../../apps/server/src/agents/graph-brain';
 import { toBrainRun } from '../../apps/server/src/game/graph-runs';
 import { TARGET_CALLS_PER_DAY } from '../../apps/server/src/agents/brain';
+import { gameDatabaseUrl } from '../lib/pier-env';
 
 const args = process.argv.slice(2);
 const opt = (name: string, fallback: string) => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? fallback) : fallback);
@@ -35,6 +37,8 @@ const csvCell = (v: unknown): string => {
 };
 
 const typeCount = (steps: BrainStep[], t: NodeType): number => steps.filter((s) => s.type === t).length;
+/** A manual run (scripts/graph-burst.ts): a burst decision, or a replay of a past counter that was never applied. */
+const manualOf = (r: BrainRun): string => (r.why.startsWith('MANUAL REPLAY') ? 'replay' : r.why.startsWith('manual burst') ? 'burst' : '');
 /** Steps that called a model: decision and agent steps (a plain run's one call is its agent step). */
 const modelCalls = (steps: BrainStep[]): number => steps.filter((s) => s.type !== 'script').length;
 
@@ -56,6 +60,7 @@ export interface Summary {
       avgCostUsd: { graph: number | null; plain: number | null };
       avgLatencyMs: { graph: number | null; plain: number | null };
       chained: number;
+      manual: { burst: number; replay: number };
     }
   >;
   overall: { graphRuns: number; steps: number; codeSteps: number; codeShare: number | null; modelCalls: number; spendUsd: number };
@@ -63,9 +68,8 @@ export interface Summary {
 }
 
 async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('set DATABASE_URL to the game database (it is opened read only)');
-  const db = await openDb(readOnly(url));
+  // DATABASE_URL if set, else the yolkstreet project's in Pier's env (never printed)
+  const db = await openDb(readOnly(await gameDatabaseUrl()));
   const q = (sql: string, params: unknown[] = []) => {
     if (!/^\s*(SELECT|WITH)\b/i.test(sql)) throw new Error('read only: SELECT statements only');
     return db.query(sql, params);
@@ -80,7 +84,7 @@ async function main(): Promise<void> {
     mkdirSync(join(data, 'runs'), { recursive: true });
     for (const r of runs) writeFileSync(join(data, 'runs', `${r.id}.json`), `${JSON.stringify(scrub(r), null, 1)}\n`);
 
-    const header = ['id', 'at', 'utc_day', 'game_day', 'graph', 'path', 'agent', 'agent_kind', 'steps', 'script_steps', 'decision_steps', 'agent_steps', 'model_calls', 'prompt_tokens', 'completion_tokens', 'cost_usd', 'ms', 'chained_from', 'summary', 'why'];
+    const header = ['id', 'at', 'utc_day', 'game_day', 'graph', 'path', 'manual', 'agent', 'agent_kind', 'steps', 'script_steps', 'decision_steps', 'agent_steps', 'model_calls', 'prompt_tokens', 'completion_tokens', 'cost_usd', 'ms', 'chained_from', 'summary', 'why'];
     const lines = runs.map((r) =>
       [
         r.id,
@@ -89,6 +93,7 @@ async function main(): Promise<void> {
         r.day,
         r.graph,
         r.path,
+        manualOf(r),
         r.agent,
         r.agentKind ?? '',
         r.steps.length,
@@ -125,6 +130,7 @@ async function main(): Promise<void> {
         avgCostUsd: { graph: viaGraph.length ? r6(mean(viaGraph.map((r) => r.usd)) ?? 0) : null, plain: plain.length ? r6(mean(plain.map((r) => r.usd)) ?? 0) : null },
         avgLatencyMs: { graph: viaGraph.length ? Math.round(mean(viaGraph.map((r) => r.ms)) ?? 0) : null, plain: plain.length ? Math.round(mean(plain.map((r) => r.ms)) ?? 0) : null },
         chained: mine.filter((r) => r.chainedFrom).length,
+        manual: { burst: mine.filter((r) => manualOf(r) === 'burst').length, replay: mine.filter((r) => manualOf(r) === 'replay').length },
       };
     }
     const graphSteps = runs.filter((r) => r.path === 'graph').flatMap((r) => r.steps);

@@ -434,7 +434,19 @@ export interface DecideSeen {
   lastModelState?: GateState | null;
   /** When (real ms) its last weekly note was written by a model. */
   lastNoteAt?: number | null;
+  /**
+   * A manual burst (scripts/graph-burst.ts): the model is asked now, past the gate's timing and the
+   * fair share's release through the day, still under the daily cap and the day's decision target.
+   */
+  burst?: boolean;
 }
+
+/** The day's model-backed decisions have reached the target (a burst never goes past it). */
+async function atTarget(opts: BrainOptions): Promise<boolean> {
+  return (await opts.budget.usage()).calls >= opts.budget.target;
+}
+
+const BURST_WHY = 'manual burst';
 
 interface Ask {
   what: 'decision' | 'reflection';
@@ -624,15 +636,21 @@ export const COUNTER_TIMEOUT_MS = 8000;
  * COUNTER or WALK, the counter line, the clamp. Under the agent's fair share and the caps, chained to
  * the decision that made the offer. Null when the graph is unset or the run fails: the rules answer.
  */
-export async function haggleCounter(ask: CounterAsk, opts: BrainOptions): Promise<{ response: HaggleResponse; price: number; line: string } | null> {
+/** Tag on a haggle-round run that replays a past counter: shown on /brain and in the data, never applied. */
+export const REPLAY_TAG = 'MANUAL REPLAY';
+
+export async function haggleCounter(ask: CounterAsk, opts: BrainOptions, replay: { fromDay: number } | null = null): Promise<{ response: HaggleResponse; price: number; line: string } | null> {
   if (!opts.graphs?.configured('haggle-round')) return null;
-  if (!(await opts.budget.withinShare(ask.agent.id, 'headroom'))) return null;
+  if (replay ? await atTarget(opts) : !(await opts.budget.withinShare(ask.agent.id, 'headroom'))) return null;
   const input = ask.input;
   const m = haggleMargin(input);
   const marginOut = `margin ${m.margin}, stretch ${m.stretch}, goodwill ${m.goodwill}`;
-  const base = { agentId: ask.agent.id, agentName: ask.agent.name, agentKind: ask.agent.kind, day: ask.day, chainId: ask.decisionTrace };
-  const why = `a player's counter at ${input.ask} on ${input.item}, round ${input.round + 1}`;
-  const call = await callGraph('haggle-round', input, opts, ask.agent, COUNTER_TIMEOUT_MS);
+  const base = { agentId: ask.agent.id, agentName: ask.agent.name, agentKind: ask.agent.kind, day: ask.day, chainId: replay ? null : ask.decisionTrace };
+  const counterWhy = `a player's counter at ${input.ask} on ${input.item}, round ${input.round + 1}`;
+  const why = replay ? `${REPLAY_TAG} of ${counterWhy} on day ${replay.fromDay}; not applied to the game` : counterWhy;
+  const tag = (summary: string) => (replay ? `${REPLAY_TAG}: ${summary}` : summary);
+  // a replay has no player waiting on it: the graph's own timeout
+  const call = await callGraph('haggle-round', input, opts, ask.agent, replay ? undefined : COUNTER_TIMEOUT_MS);
   const out = call.ok ? clampHaggle(input, call.run.output) : null;
   if (!call.ok || !out) {
     await keep(
@@ -644,7 +662,7 @@ export async function haggleCounter(ask: CounterAsk, opts: BrainOptions): Promis
         steps: [{ node: 'margin', type: 'script', model: null, ms: 0, out: marginOut, usd: 0 }, ruleStep('the rules answer the counter')],
         input,
         output: null,
-        summary: 'the rules answer the counter',
+        summary: tag('the rules answer the counter'),
         tokens: { prompt: 0, completion: 0 },
         usd: call.ok ? call.usd : 0,
         ms: call.ok ? call.run.ms : 0,
@@ -657,6 +675,7 @@ export async function haggleCounter(ask: CounterAsk, opts: BrainOptions): Promis
     { node: 'respond', out: out.response, pick: out.response },
   ];
   if (out.response === 'COUNTER') path.push({ node: 'counter', out: `${out.price.toFixed(2)}${out.line ? `: "${out.line}"` : ''}` });
+  if (out.response === 'WALK') path.push({ node: 'assemble_walk', out: 'the walk-away answer: price 0, no line' });
   path.push({ node: 'clamp', out: out.clamped.length ? `clamped ${out.clamped.join(', ')}` : 'within bounds' });
   await keep(
     opts,
@@ -667,7 +686,7 @@ export async function haggleCounter(ask: CounterAsk, opts: BrainOptions): Promis
       steps: graphSteps('haggle-round', path, call.run, call.usd),
       input,
       output: { response: out.response, price: out.price, line: out.line },
-      summary: out.response === 'COUNTER' ? `COUNTER at ${out.price.toFixed(2)}` : out.response,
+      summary: tag(out.response === 'COUNTER' ? `COUNTER at ${out.price.toFixed(2)}` : out.response),
       tokens: call.run.usage ?? { prompt: 0, completion: 0 },
       usd: call.usd,
       ms: call.run.ms,
@@ -694,7 +713,7 @@ function modelPathOpen(opts: BrainOptions, graph: GraphName): boolean {
 }
 
 export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSeen = {}): Promise<DecisionResult> {
-  if (c.agent.struggling && c.day % 2 === 1) {
+  if (!seen.burst && c.agent.struggling && c.day % 2 === 1) {
     await opts.budget.record('skipped');
     return { decision: emptyDecision('too broke to pay for a decision today', brokeLine(c.agent.kind)), brain: 'skipped', model: null, fallback: false };
   }
@@ -704,7 +723,7 @@ export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSe
   const snap = readSnapshot(input);
   const gate = skipCheck(input, snap, { priceMove: opts.priceMove ?? PRICE_MOVE, gapDays: opts.gapDays ?? DECISION_GAP_DAYS, staleDays: opts.staleDays ?? STALE_DAYS });
   const state = gateState(input, snap);
-  if (gate.skip) {
+  if (gate.skip && !seen.burst) {
     // held by code: the rules' routine, no model
     await opts.budget.record('skipped');
     return ruleResult(c);
@@ -715,11 +734,11 @@ export async function decide(c: AgentContext, opts: BrainOptions, seen: DecideSe
     await opts.budget.record('skipped');
     return ruleResult(c);
   }
-  if (!(await opts.budget.withinShare(c.agent.id))) {
+  if (seen.burst ? await atTarget(opts) : !(await opts.budget.withinShare(c.agent.id))) {
     await opts.budget.record('skipped');
     return ruleResult(c);
   }
-  const why = gate.why;
+  const why = seen.burst ? `${BURST_WHY}; ${gate.skip ? 'nothing changed' : gate.why}` : gate.why;
   let reason: string = why;
   if (graphOn) {
     const g = await decideByGraph(c, opts, input, snap, gate, why);
@@ -795,15 +814,15 @@ export async function reflect(c: AgentContext, week: WeekNumbers, opts: BrainOpt
   if (!opts.chain.configured && !graphOn) return rules(false);
   // a model writes an agent's note once a real week (LLM_NOTE_HOURS); the in-game weeks between use the template
   const lastNote = seen.lastNoteAt;
-  if (lastNote !== null && lastNote !== undefined && opts.budget.nowMs() - lastNote < (opts.noteHours ?? NOTE_HOURS) * 3_600_000) {
+  if (!seen.burst && lastNote !== null && lastNote !== undefined && opts.budget.nowMs() - lastNote < (opts.noteHours ?? NOTE_HOURS) * 3_600_000) {
     await opts.budget.record('skipped');
     return rules(false);
   }
-  if (!(await opts.budget.withinShare(c.agent.id))) {
+  if (seen.burst ? await atTarget(opts) : !(await opts.budget.withinShare(c.agent.id))) {
     await opts.budget.record('skipped');
     return rules(false);
   }
-  const why = 'the week is up';
+  const why = seen.burst ? `${BURST_WHY}; the week so far` : 'the week is up';
   let reason = why;
   if (graphOn) {
     const input = weeklyInput(c, week);
@@ -899,13 +918,14 @@ export interface EntryVerdict {
  * hold and the floor is met): ENTER or WAIT, and which entrant. Null when the graph is unset or the
  * run fails: the rule's coin flip decides then.
  */
-export async function entryVerdict(input: EntryInput, opts: BrainOptions): Promise<EntryVerdict | null> {
+export async function entryVerdict(input: EntryInput, opts: BrainOptions, burst = false): Promise<EntryVerdict | null> {
   if (!opts.graphs?.configured('rival-entry')) return null;
-  if (!(await opts.budget.withinShare('street', 'headroom'))) return null;
+  if (burst ? await atTarget(opts) : !(await opts.budget.withinShare('street', 'headroom'))) return null;
   const s = entrySignals(input);
   const signalsOut = `shortage ${s.shortage ? 'yes' : 'no'}, bust ${s.bust ? 'yes' : 'no'}, room ${s.room}, players ${input.signals.players}`;
   const base: TraceBase = { agentId: null, agentName: 'Yolk Street', agentKind: null, day: input.day };
-  const why = s.shortage ? 'eggs ran short' : 'a rival went bust';
+  const signal = s.shortage ? 'eggs ran short' : s.bust ? 'a rival went bust' : 'no shortage or bust: the entry rule would not open a farm';
+  const why = burst ? `${BURST_WHY}; ${signal}` : signal;
   const call = await callGraph('rival-entry', input, opts, { id: 'street', name: 'Yolk Street' });
   const parsed = call.ok ? entryOutputSchema.safeParse(call.run.output) : null;
   if (!call.ok || !parsed?.success) {

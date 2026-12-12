@@ -7,7 +7,7 @@ import { ECONOMY, GRAPHS } from '@coys/shared';
 import { ProviderChain } from '../src/ai/chain';
 import { GraphClient } from '../src/ai/graph-client';
 import { ServClient } from '../src/ai/serv';
-import { InferenceBudget, decide, entryVerdict, haggleCounter, reflect, type BrainOptions } from '../src/agents/brain';
+import { InferenceBudget, REPLAY_TAG, decide, entryVerdict, haggleCounter, reflect, type BrainOptions } from '../src/agents/brain';
 import type { AgentContext, WeekNumbers } from '../src/agents/decision';
 import { graphPrice, graphReserveUsd, scrub } from '../src/agents/graph-brain';
 import { GRAPH_SCHEMAS } from '../src/agents/graph-schemas';
@@ -269,6 +269,71 @@ describe('chained graphs', () => {
     expect(JSON.stringify(page)).not.toMatch(/gr_test|serv-test-key|farmId|request_id|run-test-1|@/);
     await t.db.close();
   }, 60_000);
+});
+
+describe('a manual graph burst', () => {
+  it('decides now for the picked agents through the graph, past the gate; the next close applies them with no second call', async () => {
+    const graphCalls: { graph: string; body: Record<string, unknown> }[] = [];
+    const graphs = new GraphClient({
+      apiKey: 'serv-test-key',
+      ids: { 'agent-day': IDS['agent-day'], 'weekly-strategy': IDS['weekly-strategy'] },
+      fetchImpl: graphFetch(
+        {
+          'agent-day': () => ({ skipped: false, regime: 'GLUT', move: 'HOLD', reason: 'Waiting on the market.' }),
+          'weekly-strategy': () => ({ note: 'A slow week of gluts. Next week I keep more coins back and buy only what I can sell.', verdict: 'PASS' }),
+        },
+        graphCalls,
+      ),
+    });
+    const t = await makeGame({ cast: true, seed: 5, graphs });
+    // a first close: every agent has its week started and a model decision behind it (so the gate would hold them)
+    t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;
+    await t.game.endDay();
+    t.clock.t += 60_000;
+    const before = graphCalls.filter((c) => c.graph === 'agent-day').length;
+    const report = await t.game.graphBurst({ decisions: 3, notes: 1, replays: 0 });
+    const days = report.runs.filter((r) => r.graph === 'agent-day');
+    expect(days).toHaveLength(3);
+    expect(days.every((r) => r.path === 'graph' && r.steps.script >= 3 && r.applied.startsWith('applied by the next close'))).toBe(true);
+    expect(graphCalls.filter((c) => c.graph === 'agent-day').length - before).toBe(3);
+    expect(report.runs.filter((r) => r.graph === 'weekly-strategy')).toMatchObject([{ path: 'graph', applied: "stored as the agent's note" }]);
+    const noted = await t.db.query("SELECT reflection FROM agents WHERE reflection LIKE 'A slow week of gluts%'");
+    expect(noted).toHaveLength(1);
+    const burst = await t.db.query("SELECT agent_name FROM graph_runs WHERE graph = 'agent-day' AND why LIKE 'manual burst%'");
+    expect(burst).toHaveLength(3);
+    // the next close applies those three as their decisions: no second agent-day call for them
+    const callsBeforeClose = graphCalls.length;
+    t.clock.t = t.game.getClock().dayStartedAt + ECONOMY.day.lengthMs;
+    await t.game.endDay();
+    const names = burst.map((r) => String(r.agent_name));
+    const again = graphCalls.slice(callsBeforeClose).filter((c) => c.graph === 'agent-day' && names.some((n) => String(c.body.instructions).includes(`"name":"${n}"`)));
+    expect(again).toHaveLength(0);
+    const rows = await t.db.query('SELECT last_brain FROM agents WHERE name = ANY($1::text[])', [names]);
+    expect(rows.every((r) => r.last_brain === 'graph')).toBe(true);
+    await t.db.close();
+  }, 60_000);
+
+  it('a replayed counter is tagged MANUAL REPLAY, chained to nothing and never applied', async () => {
+    const s = await setup({ answers: { 'haggle-round': counterAnswer } });
+    const input = { agent: { name: 'The Loyalist', kind: 'loyalist', persona: 'p', concession: 0.4, pride: 0.5 }, side: 'agent_sells' as const, item: '20 bags of feed', opening: 80, floor: 70, ask: 72, round: 0, maxRounds: 3, maxAskStretch: 1.6, goodwill: { deals: 0, refusals: 0, hagglesWon: 0, hagglesLost: 0 } };
+    const out = await haggleCounter({ agent: { id: 'a1', name: 'The Loyalist', kind: 'loyalist', entrant: null }, day: 2991, decisionTrace: 'trace-1', input }, s.opts, { fromDay: 2991 });
+    expect(out?.response).toBe('COUNTER');
+    const [row] = await rows(s.db);
+    expect(String(row?.why)).toMatch(new RegExp(`^${REPLAY_TAG} of a player's counter at 72 .* on day 2991; not applied to the game$`));
+    expect(String(row?.summary)).toMatch(/^MANUAL REPLAY: COUNTER at /);
+    expect(row?.chain_id).toBeNull();
+    await s.db.close();
+  });
+
+  it('a burst stays under the day\'s decision target', async () => {
+    const s = await setup({ answers: { 'agent-day': offerAnswer } });
+    const budget = new InferenceBudget(s.db, 1.5, () => Date.UTC(2026, 11, 11, 12), { usd: 1 }, 1);
+    const opts = { ...s.opts, budget };
+    expect(await decide(bakery(), opts, { burst: true })).toMatchObject({ brain: 'graph' });
+    expect(await decide({ ...bakery(), agent: { ...bakery().agent, id: 'other' } }, opts, { burst: true })).toMatchObject({ brain: 'rules', fallback: false });
+    expect(s.graphCalls).toHaveLength(1);
+    await s.db.close();
+  });
 });
 
 describe('weekly-strategy and rival-entry', () => {
