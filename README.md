@@ -13,7 +13,7 @@ Farm games fake their economies: prices follow a curve someone wrote and the riv
 ## Try it in 3 minutes
 
 1. **Press PLAY (no sign-in needed).** Open https://yolkstreet.25th.dev and press **PLAY**: a guest farm with ten hens and a generated name opens at once, in the same live market as everyone (it wears a small **GUEST** tag on the board). The tour starts; **SKIP** ends it.
-2. **Collect and sell.** Click an egg a hen laid: it pops into the crate, **COLLECT** in the top bar drops by one and **SELL** rises. Click the crate: a **SOLD** stamp slams and the coins arc to your counter.
+2. **Collect and sell.** Click an egg a hen laid: it pops into the crate, **COLLECT** in the top bar drops by one and **SELL** rises. Click the crate: its eggs drop out, a few coins hop to your counter as it rolls up, **+N COINS** floats up and the till rings, all in under a second.
 3. **Read the AI traders.** Press **MARKET** in the top bar. The **PRICES** tab shows today's price, yesterday's sales against what the street needs, and **WHAT THE AI TRADERS SAY**: each agent's own line on what it just did.
 4. **Answer an agent.** When a card slides in (the Bakery's contract, the Wholesaler's bulk order, the Squeezer's feed deal), press **ACCEPT**, or set **YOUR PRICE** with **-** and **+** and press **COUNTER**: the agent takes it, counters, or walks away.
 5. **Hatch a hen.** Open the shop (top bar) and buy a hen: an egg drops at the coop door, wobbles, cracks and hatches her.
@@ -303,7 +303,7 @@ Everything below opens on a click; none of it is needed to try the game.
 | **Market** | One price multiplier for everyone, set by the whole market's daily supply against demand that grows with the number of farms. Instant street sales, a real order book with limit orders, and player-to-player trades, all on one **Market** page with seven tabs. |
 | **Agents** | Seven: two rival farms, two feed suppliers, three egg buyers. Each has its own wallet, memory and personality, decides once a day, pays a fee for each decision, remembers every deal, haggles in character, borrows, and can go bust. Agent decisions run on SERV Reasoning by OpenServ through Graph Sharding graphs (code, Jev decisions and agents, each on its own model), with a plain SERV call and rule-based strategies as fallbacks, all under a hard daily spend cap. |
 | **Chain** | Hens are never minted. The beta mints **Feathers** (NEP-171 on NEAR testnet, **777 ever**, capped on chain): claim tickets for the 777 Founding Hens, planned to be revealed at the mainnet launch. Milestones win tickets; a player mints one into a Feather at once for 25 coins, and the game pays the testnet gas. Eggs are NEP-245 tokens, and every ten in-game days settle in one call that stores nothing new: a SHA-256 of those days' full records, kept in the game's database. Agents hold sub-account wallets. Players start at once as guests and sign in with email to keep the farm or mint; the wallet is made silently at sign-in. |
-| **Feel** | Squash and stretch, hitstop, screen shake, particles and layered sound on every action, portraits that talk with voice babble, and a reduce-motion switch. |
+| **Feel** | Squash and stretch on the things that move, particles and layered sound on every action, portraits that talk with voice babble, and a reduce-motion switch. The screen itself never shakes, freezes or flashes. |
 
 </details>
 
@@ -428,11 +428,11 @@ Each agent has its own cash, stock and **memory of every farm** (deals, value, r
 <summary><b>Client</b>: screens, juice and sound</summary>
 
 - Whole device pixels everywhere: the UI is laid out in UI pixels drawn at $p$ device pixels each (CSS zoom), the world at $k$ device pixels per world pixel, painted art from the atlas cut for that density (see [Visual quality](#visual-quality-and-the-tour-12-november-2026)). PixiJS draws the farm and the town square; anime.js drives every UI motion, in whole-pixel steps, never rotating text.
-- **Card overlay**: one composed modal (portrait and line, the card art upright beside them, answers in one row); the card slides in with an overshoot and a paper swoosh; the portrait talks with its voice babble while the line types out; outcomes play the agent's expression and slam a stamp; a haggle win flips the card to gold with a hitstop, shake, confetti and the win chime; a fail sends the agent walking with the fail sound.
+- **Card overlay**: one composed modal (portrait and line, the card art upright beside them, answers in one row); the card slides in with an overshoot and a paper swoosh; the portrait talks with its voice babble while the line types out; outcomes play the agent's expression and slam a stamp; a haggle win flips the card to gold with confetti and the win chime; a fail sends the agent walking with the fail sound.
 - **Market page**: seven tabs (prices, sell, buy orders, your orders, trade, the hen auction, farms) over the town square plate with animated bunting and a milling crowd (market murmur loop), the split-flap ticker by grade, the farms ranked with their signs, what the AI traders say, big trades and the order book.
 - **Ledger**: day-by-day profit, contracts, debts, and each settled day's on-chain receipt (the range call that settled it).
 - **Shop**: listed hens drawn from their trait layers with laying trait and price (auction hens marked), feed with supplier switching, coops, machines.
-- **Rival bust**: the sign tips over, a price wave crosses the ticker, medium shake, falling feathers, the collapse crash and the bust sting. **Glut**: the ticker drops red and the market tension music plays until prices recover.
+- **Rival bust**: the sign tips over, a price wave crosses the ticker, falling feathers, the collapse crash and the bust sting. **Glut**: the ticker turns red and the market tension music plays until prices recover.
 - **Tour**: thirteen spotlight steps covering the whole game, each moving on only when the player does it; Back, Skip, progress dots, replayable from Settings. Waiting cards queue in the side panel with a count; an unanswered card closes with its day.
 - **Page**: descriptive title and meta description, a favicon and a 1200x630 share image cut from the sprites by `scripts/make-share-images.ts`.
 - Everything from brief 1 stays: lays, hand collect, big haul, deal stamp, coop builds, unlocks, crash, new day.
@@ -672,7 +672,7 @@ This README was checked on 14 November 2026: every transaction and account it li
 [How NEAR fits, per track](#how-near-fits-per-track) answered on testnet, and every view method it names there answered
 on `play.coys-game.testnet` (read-only calls).
 
-On a fresh clone: `npm ci --ignore-scripts`, then typecheck, lint, test and build all pass. CI is green: the TypeScript job on every push and pull request (with PostgreSQL 16: the Postgres tests, the production build booting against Postgres with `/healthz` checked, and a backup restored into a second database), the browser checks (`layout`: every browser check at 1280x720, 1920x1080 and 390x844; the full sweep at 12 window sizes runs locally before a merge) on pull requests that change more than docs, and the contracts workflow whenever `contracts/` changes (unit tests, `cargo near build`, sandbox tests). The economy sheet tests hit their values exactly; the five-seed simulation meets the economy acceptance; a malformed model answer falls back to rules; a new season settles day 1 after an old season ended at day 3; non-game accounts cannot mint or settle; two real WebSocket clients see the same prices and each other's trades; no secrets in the repo or bundle; no file has an em dash.
+On a fresh clone: `npm ci --ignore-scripts`, then typecheck, lint, test and build all pass. CI is green: the TypeScript job on every push and pull request (with PostgreSQL 16: the Postgres tests, the production build booting against Postgres with `/healthz` checked, and a backup restored into a second database), the browser checks (`layout`: every browser check at 1280x720, 1920x1080 and 390x844; the full sweep at 12 window sizes runs locally before a merge) on pull requests that change more than docs, and the contracts workflow whenever `contracts/` changes (unit tests, `cargo near build`, sandbox tests). The economy sheet tests hit their values exactly; the five-seed simulation meets the economy acceptance; a malformed model answer falls back to rules; a new season settles day 1 after an old season ended at day 3; non-game accounts cannot mint or settle; two real WebSocket clients see the same prices and each other's trades; no secrets in the repo or bundle; no file has an em dash. `e2e/sale.test.ts` sells a small and a large crate at 1280x720 and 390x844 and fails if the farm, the canvas or the page moves on any frame, if either sale's moment lasts a second or more (the two must match), or if anything in flight takes a click; a capture of both sales passes the flash check (`scripts/demo-video/flashcheck.py`, where ffmpeg and Python with numpy are on hand). `e2e/warnings.test.ts` checks that a refusal about the crate is the crate's "!" bubble and any other refusal a toast as wide as its words, never a bar across the farm.
 
 The live Pier deploy and its tunnel were checked end to end on 11 November 2026 (receipts under [How NEAR fits in](#how-near-fits-in)).
 
@@ -711,7 +711,7 @@ Node 22.22.2 or newer (CI and the deploy docs use 24.22.3). Each step says what 
 3. **Play.** Run `npm run dev` and open http://localhost:5173. You see an egg fill up over the loading plate, then the title: the logo stamps in and the price ticker scrolls.
 4. **Play.** Press **PLAY**: a guest farm opens at once, with a generated name and no sign-in. You see your farm: 10 hens, a starter coop, **50.00** coins, **DAY001**. **SIGN IN** on the title is for returning players: with `PRIVY_APP_ID` set you sign in with email; without it a red **LOCAL DEV LOGIN** label asks for a name. A guest's **SAVE THIS FARM** (Settings, or the profile) signs in the same way and carries the farm into the account.
 5. **Take the tour.** The first time you enter your farm the tour starts on its own: your hen walks you through the loop by doing it (collect an egg, sell, the market, feed, an offer, a hen, machines, rivals, the ledger). Each step ends when you do the thing; **SKIP** ends it, and it never comes back unless you press **REPLAY THE TOUR** in **SETTINGS**. After it, the goal in the corner shows what to aim for next, with a **CLAIM** button and coins when you reach it. The **?** in the top bar opens **HOW TO PLAY**, the guide to everything.
-6. **Collect and sell.** Click an egg a hen just laid: you see it pop into the crate, **COLLECT** in the top bar drops by one and **SELL** rises by one. Click the crate (or press **SELL N EGGS** on the card): a **SOLD** stamp slams and coins arc to the counter. Click anything else on the farm (a hen, the trough, a coop, the farmhouse, the sign, a machine) to open its card.
+6. **Collect and sell.** Click an egg a hen just laid: you see it pop into the crate, **COLLECT** in the top bar drops by one and **SELL** rises by one. Click the crate (or press **SELL N EGGS** on the card): the crate settles, a few coins hop to the counter as it rolls to the new total, **+N COINS** floats up and fades and the till rings once (a bigger coin cascade for a big sale). Every sale takes the same moment, under a second, and you can act again at once; selling on the Market page or into a buy order plays it too. Click anything else on the farm (a hen, the trough, a coop, the farmhouse, the sign, a machine) to open its card.
 7. **Meet the agents.** From day 2 cards slide in: a portrait talks in its own voice while its line types out (the Bakery offering a standing contract, the Wholesaler a bulk order, the Squeezer a feed deal). Press **ACCEPT**: you see the right stamp slam.
 8. **Win a haggle.** On a buyer's card, press **-** a few times so **YOUR PRICE** sits just above the offer, then **COUNTER**. You see the card flip to gold with confetti and the win chime (inside the agent's walk-away price).
 9. **Lose one.** On another card, press **+** many times and **COUNTER**. You see the agent counter, get cross, and after three rounds (or at once, if it is proud) walk off with the fail sound.
@@ -719,7 +719,7 @@ Node 22.22.2 or newer (CI and the deploy docs use 24.22.3). Each step says what 
 11. **Watch a rival bust.** The Upstart borrows feed from the Loyalist to grow on good weeks. When a glut meets its debt, it goes below zero: you see its sign tip over, a price wave cross the ticker, feathers fall, and its hens appear in the shop as **AUCTION** hens at half price; a new rival opens three days later. At 30-second days this usually happens 8 to 14 minutes into a season.
 12. **Deliver a contract.** Accept the Bakery's contract, then press **DELIVER** on the desk each day (or buy the delivery cart: it delivers at dusk). You see coins arrive; with testnet credentials the settlement batch moves those egg tokens to the Bakery's wallet. Miss one and you pay a penalty and the Bakery remembers.
 13. **Read the ledger.** Open the **ledger** (top bar): you see the season and tabs: **DAYS** (income, costs and net a day, in pages that fit the window; a settled day links its receipt, **DAYS a-b**, the range of days one call settled, which opens the testnet explorer, and a day still waiting says **IN A BATCH**), **CONTRACTS**, **FEATHERS** and **MILESTONES**. Nothing in the game scrolls: longer lists have **PREV** and **NEXT**.
-14. **Comfort.** **SETTINGS**: a volume and a mute for each of twelve sound groups (master, music, ambience, hens, eggs and money, cards and stamps, haggling, machines, market and rivals, agent voices, buttons, new day and stings), a reset button, and **REDUCE MOTION**, kept per browser. Each change applies at once and plays a sample. With reduce motion, stamps still slam and chime, but nothing shakes or freezes.
+14. **Comfort.** **SETTINGS**: a volume and a mute for each of twelve sound groups (master, music, ambience, hens, eggs and money, cards and stamps, haggling, machines, market and rivals, agent voices, buttons, new day and stings), a reset button, and **REDUCE MOTION**, kept per browser. Each change applies at once and plays a sample. With reduce motion the farm's camera jumps instead of gliding. Nothing in the game shakes, freezes or flashes the screen, with or without it.
 15. **Win a Feather.** Reach a milestone in good standing (fill your coops, sell 500 eggs, win 10 haggles...). At the day close you get one roll at 30%: a win is a **Feather Ticket**, a miss says so kindly and names the next milestone. Press **MINT** in the top bar: the Feather Mint (also at `/mint`) shows your tickets and the grade a mint would get now, the Feathers left of 777, each grade's odds, the recent mints, all 777 numbers (in pages that fit the window), and the provenance and contract. Press **MINT A FEATHER (25 COINS)**: the press stamps your Feather (Fluff, Plume, Quill or Golden Quill) with a random number of 777, minted at once to your wallet, with its receipt. Add `?debug=layout` to the address to see the farm's layout spec drawn over it.
 16. **Production build.** `npm run build`, then start it as production would (PowerShell):
     `$env:NODE_ENV = "production"; $env:GAME_SEASON = "local"; $env:SESSION_SECRET = "a-long-random-string"; $env:DATABASE_URL = "postgres://..."; node apps/server/dist/main.js`.
@@ -765,7 +765,7 @@ The tour and the modals, at 1280x720. The market board shows the temporary check
 | **First-run tour** | **Farm** |
 | ![The farm's hen talks while the COLLECT card explains clicking eggs into the crate](docs/screenshots/onboarding.png) | ![The farm on day 1: hens, coop, trough, crate, the HUD and the card tray](docs/screenshots/farm.png) |
 | **A sale** | **Haggle win** |
-| ![The SOLD stamp on the crate card after selling the day's eggs](docs/screenshots/sale.png) | ![The Wholesaler's bulk order flipped to gold with confetti and a SOLD stamp after a counter inside its walk-away price](docs/screenshots/haggle-win.png) |
+| ![The sale moment: +100.00 COINS floats over the crate as the coins hop to the counter in the top bar](docs/screenshots/sale.png) | ![The Wholesaler's bulk order flipped to gold with confetti and a SOLD stamp after a counter inside its walk-away price](docs/screenshots/haggle-win.png) |
 | **Haggle fail** | **Glut** |
 | ![A standing contract stamped DECLINED after the Bakery walked away from an ask far above its price](docs/screenshots/haggle-fail.png) | ![The ticker turned red, MARKET CRASH, and the GLUT WARNING card at 0.72x](docs/screenshots/glut.png) |
 | **Rival bust** | **Ledger with receipts** |
@@ -815,7 +815,7 @@ explains it in one line: "Auction hens come from farms that went bust, sold chea
 drops into a free spot in the coop yard (never on an object, the path or another hen), lands with a squash, wobbles,
 cracks and bursts; the hen pops out with a squash and stretch, a feather puff and shell bits, shakes herself off and
 wanders. Several hatch a beat apart, spread across the yard, and three or more get the hen chorus. The sounds (egg crack,
-pop or splat, cluck, chorus) follow the sound settings' categories; the shake and hitstop follow reduce motion. Her card
+pop or splat, cluck, chorus) follow the sound settings' categories; nothing moves the screen. Her card
 opens from her as soon as she has hatched. The egg is new Spawn art (below), 24 world pixels tall and 20 wide, room
 for a crouched hen ([size table](apps/client/src/pixi/farm/spec.ts)).
 
@@ -826,10 +826,10 @@ stateDiagram-v2
   drop --> land: squash, dust
   land --> wobble
   wobble --> crack: crack sound
-  crack --> burst: pop or splat, hitstop
+  crack --> burst: pop or splat
   burst --> pop: hen squash and stretch, feathers, cluck
-  pop --> shake: looks left, right
-  shake --> wander
+  pop --> lookround: shakes herself off, looks left, right
+  lookround --> wander
   burst --> bits: shell bits fade
 ```
 
@@ -878,7 +878,7 @@ coins, orders, wallet, player id or anything from sign-in.
 **Badges.** 73 cosmetic badges, in ten categories; they change nothing in the game. 40 have bronze, silver and gold
 levels and 33 have one, so there are 153 to earn; 7 are secret and show as a mystery until earned. The server checks
 them after the actions that can move them (each action reads only its own numbers) and at every day close; only player
-farms earn them. An unlock slams down at the top of the farm with a stamp, a beat of hitstop and a small shake, and
+farms earn them. An unlock slides into the toast corner with its badge and
 the win chime; several queue one at a time. Badges show on the profile, as a small row in the Market's ranking and on
 public profiles. Existing farms were back-filled once, quietly, from their history: the ledger (coins, profit, rank,
 repairs), trades (sales by grade, share, buyer orders, contract deliveries), agent memory (haggles) and the crate;
@@ -1272,9 +1272,9 @@ sequenceDiagram
 ```
 
 **The minting moment.** MINT plays the press: the ticket drops into the hopper, the press squashes down with a thump
-(a hitstop, a shake, the stamp and crate sounds) and stamps the card out face down; then **SENT TO NEAR** and
-**CONFIRMED** light with the receipt, the card flips to the Feather and a stamp lands (confetti, a sparkle and a harder
-shake for a Quill or a Golden Quill). If the mint fails, it says the ticket and the coins are back, with **RETRY**. The
+(the stamp and crate sounds) and stamps the card out face down; then **SENT TO NEAR** and
+**CONFIRMED** light with the receipt, the card flips to the Feather and a stamp lands (confetti and a sparkle
+for a Quill or a Golden Quill). If the mint fails, it says the ticket and the coins are back, with **RETRY**. The
 press is a new sheet made from the game's own art (the grader standing in the egg crate, the Fluff feather, the
 unminted card frame, the particle sheet), uploaded to `@25th/game-11` by the Spawn agent account `gama` (Spawn commit
 `1e5785c`) and backed up in coys-assets (PR #5, `x-mint-press`).
@@ -1613,7 +1613,7 @@ exactly 7/70/200/500 and anyone can reproduce it (Rust and TypeScript, one pinne
 
 The **reveal moment**: the unminted card flips to the Feather card in its grade's frame, the feather shines, a stamp
 lands, and "Planned to hatch into a Founding Hen at mainnet launch." shows with the receipt; Quill and Golden Quill add
-confetti, a sparkle and a harder shake. The mint page shows minted and left of 777, by grade, the provenance hash and
+confetti and a sparkle. The mint page shows minted and left of 777, by grade, the provenance hash and
 the contract, the player's tickets with Redeem, each grade's estimated chance of each rarity from the Feathers minted so
 far (labelled as an estimate that locks at the reveal), recent mints, and all 777 slots: minted ones as Feather cards,
 the rest as the unminted frame with a dark hen silhouette and the number, with filters and pages.

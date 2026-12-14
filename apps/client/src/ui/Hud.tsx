@@ -8,19 +8,19 @@ import { useStore } from '../state/store';
 import type { Rect } from '../app/viewport';
 import { AiBadge } from './AiBadge';
 import { ProfileIcon } from './Badge';
+import { COUNTER_ROLL_MS } from './sale';
 import { SheetSprite, flapRect } from './SheetSprite';
 
-/** A number that counts to its new value and pops when it goes up. */
+/** A number that rolls to its new value (only its digits change; it never jumps or grows). */
 export function Counter({ value, format = (v) => String(Math.round(v)), id }: { value: number; format?: (v: number) => string; id?: string }) {
-  const el = useRef<HTMLSpanElement>(null);
   const shown = useRef(value);
   const [text, setText] = useState(format(value));
   useEffect(() => {
     const from = shown.current;
     if (from === value) return;
     shown.current = value;
-    const run = motion.count(from, value, 700, (v) => setText(format(v)));
-    if (value > from && el.current) motion.pop(el.current, 1.3);
+    // a steady roll to the new value, the same length for every change (a sale's coins land as it rolls)
+    const run = motion.count(from, value, COUNTER_ROLL_MS, (v) => setText(format(v)));
     return () => {
       run.pause();
       setText(format(value));
@@ -29,7 +29,7 @@ export function Counter({ value, format = (v) => String(Math.round(v)), id }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
-    <span ref={el} id={id} className="value" style={{ display: 'inline-block' }}>
+    <span id={id} className="value" style={{ display: 'inline-block' }}>
       {text}
     </span>
   );
@@ -338,11 +338,10 @@ export function TopBar({
   );
 }
 
-/** Live prices scrolling along the bottom. Drops and shudders when the market crashes. */
+/** Live prices scrolling along the bottom. Turns barn red while the market has crashed (it never moves the strip). */
 export function Ticker({ extra = [] }: { extra?: string[] }) {
   const market = useStore(game, (s) => s.market);
   const track = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
   const crash = market?.crash ?? false;
   const prev = market?.history.at(-2)?.multiplier ?? ECONOMY.market.openingMultiplier;
   const up = (market?.multiplier ?? 1) >= prev;
@@ -367,10 +366,6 @@ export function Ticker({ extra = [] }: { extra?: string[] }) {
       run.pause();
     };
   }, [text]);
-
-  useEffect(() => {
-    if (crash && strip.current) motion.crash(strip.current);
-  }, [crash]);
 
   // a bust sends a price wave along the ticker
   useEffect(
@@ -399,7 +394,7 @@ export function Ticker({ extra = [] }: { extra?: string[] }) {
   );
   return (
     // a marquee: the prices run past and repeat, so every one is seen (the layout check knows it by data-marquee)
-    <div ref={strip} className={`ticker ${crash ? 'crash' : ''}`} aria-live="polite" data-marquee="">
+    <div className={`ticker ${crash ? 'crash' : ''}`} aria-live="polite" data-marquee="">
       <div ref={track} className="ticker-track" style={{ gap: 16 }}>
         {row('a')}
         {row('b')}

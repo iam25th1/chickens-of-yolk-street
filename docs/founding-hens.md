@@ -163,8 +163,7 @@ $7/777 \approx 0.9\%$ of a Legendary.
   all 777 slots (minted as Feather cards, the rest as the unminted frame with a dark hen silhouette and the number), with
   filters (grade, minted, unminted, mine) and pages.
 - **Reveal moment**: the unminted card flips to the Feather card, the feather shines, a stamp lands, and "Planned to hatch
-  into a Founding Hen at mainnet launch." shows with the receipt; Quill and Golden Quill get confetti, a sparkle and a
-  harder shake.
+  into a Founding Hen at mainnet launch." shows with the receipt; Quill and Golden Quill get confetti and a sparkle.
 - The **board** shows Feathers left of 777 and tickets waiting; the **ledger** lists tickets and Feathers with receipts,
   every milestone and good standing; the **tour** has a Feathers step; **How to play** has Feathers, grades and odds, the
   mint page and the reveal, and milestones.

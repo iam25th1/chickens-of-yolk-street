@@ -2,14 +2,13 @@
 // means, the card art (upright, its text crisp) beside it, and the answers in one row below. The
 // portrait talks with its voice babble while the line types out. A counter opens a haggle (up to
 // three rounds). Outcomes play the agent's expression and slam a stamp on the card; a haggle win
-// turns the card gold with a hitstop and confetti, a fail sends the agent away.
+// turns the card gold with confetti, a fail sends the agent away.
 import { animate, createTimeline } from 'animejs';
 import { useEffect, useRef, useState } from 'react';
 import { ECONOMY, type CardChoice, type CardOutcome, type CardView } from '@coys/shared';
 import { uiSound, useServices } from '../app/services';
 import { useLatest } from '../app/useLatest';
 import { useViewport } from '../app/Stage';
-import { juice } from '../motion/juice';
 import type { Action } from '../net/socket';
 import { CardStamp } from './Cards';
 import { CARD_ART, CARD_TITLE, CARD_UNIT, CHOICE_LABEL, LOOK, acceptMeaning } from './cast';
@@ -119,14 +118,12 @@ export function CardOverlay({
     if (look) setPortraitRow(good ? look.good : look.bad);
     setStamp(good ? (result.outcome === 'won' ? 'sold' : 'accepted') : 'declined');
     if (result.outcome === 'won') {
-      // turn gold, freeze a beat, confetti, chime
+      // turn gold, confetti, chime
       if (cardEl.current) {
         createTimeline()
           .add(cardEl.current, { scaleX: { to: 0, modifier: (v: number) => Math.round(v * 4) / 4 }, duration: 140, ease: 'inQuad', onComplete: () => setGold(true) })
           .add(cardEl.current, { scaleX: { to: 1, modifier: (v: number) => Math.round(v * 4) / 4 }, duration: 220, ease: 'outQuad' });
       }
-      juice.hitstop(110);
-      juice.shake(2, 200);
       setConfetti(Array.from({ length: 10 }, (_, i) => i));
       audio.play('19-haggle-win');
     } else if (result.outcome === 'failed') {

@@ -5,7 +5,6 @@
 import { useEffect, useState } from 'react';
 import { ECONOMY, type FeatherGrade, type MarketState, type Rarity, type TicketMilestone } from '@coys/shared';
 import { uiSound, useServices } from '../app/services';
-import { juice } from '../motion/juice';
 import { CardStamp } from './Cards';
 import { MILESTONE_TEXT } from './HowToPlay';
 import { Modal } from './Modal';
@@ -90,7 +89,6 @@ export function RevealPanel({ reveal, market, onLedger, onMintPage, onClose }: {
     const t2 = setTimeout(() => {
       setPhase('open');
       audio.play(big ? '11-golden' : '08-egg-pop', { volume: 0.8 });
-      if (big) juice.shake(reveal.grade === 'golden-quill' ? 7 : 4, 520);
     }, 920);
     const t3 = setTimeout(() => setPhase('stamped'), 1500);
     return () => [t1, t2, t3].forEach(clearTimeout);
@@ -98,8 +96,6 @@ export function RevealPanel({ reveal, market, onLedger, onMintPage, onClose }: {
   useEffect(() => {
     if (phase !== 'stamped') return;
     audio.play('18-stamp');
-    juice.hitstop(big ? 140 : 70);
-    juice.shake(big ? 6 : 2, big ? 420 : 220);
     if (big) audio.play('45-deal-closed', { delayMs: 240 });
   }, [audio, big, phase]);
   const z = 2;

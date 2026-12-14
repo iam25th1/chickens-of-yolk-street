@@ -5,7 +5,6 @@
 // part of the world the window shows and lay themselves out to it.
 import { Application, Container, TextureSource } from 'pixi.js';
 import { viewport, type Viewport, type WorldView } from '../app/viewport';
-import { juice } from '../motion/juice';
 
 TextureSource.defaultOptions.scaleMode = 'nearest';
 
@@ -48,8 +47,7 @@ export class PixiHost {
     viewport.subscribe(() => host.layout(viewport.get()));
     app.ticker.add((t) => {
       if (!host.scene) return;
-      // Hitstop freezes the world: scenes get no time while it lasts.
-      host.scene.update(juice.frozen() ? 0 : Math.min(t.deltaMS, 100));
+      host.scene.update(Math.min(t.deltaMS, 100));
       host.place();
     });
     return host;
@@ -59,13 +57,12 @@ export class PixiHost {
     return this.scene?.fit === 'farm' ? v.farm : v.plate;
   }
 
-  /** The world's offset, less the scene's camera, plus any screen shake, on whole device pixels. */
+  /** The world's offset, less the scene's camera, on whole device pixels. Nothing else ever moves the world. */
   private place(): void {
     const v = viewport.get();
     const view = this.view(v);
-    const o = juice.offset();
     const cam = this.scene?.camera?.() ?? { x: 0, y: 0 };
-    this.world.position.set((view.offX + Math.round((o.x - cam.x) * view.k)) / v.dpr, (view.offY + Math.round((o.y - cam.y) * view.k)) / v.dpr);
+    this.world.position.set((view.offX + Math.round(-cam.x * view.k)) / v.dpr, (view.offY + Math.round(-cam.y * view.k)) / v.dpr);
   }
 
   private layout(v: Viewport): void {

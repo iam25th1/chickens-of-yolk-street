@@ -12,9 +12,9 @@ permissions:
 jobs:
   # The browser checks (e2e/) at three window sizes, 1280x720, 1920x1080 and 390x844: no scrollbars
   # and nothing cut off on every screen, tab, page and tour step, the tour, the Market, the profile,
-  # hatching, the mint and the top bar, in the built game in a headless browser (the runner's own
-  # Chrome, a fresh profile each time). Nothing is downloaded for it. The full sweep (every size)
-  # stays a local run before merging: npm run test:e2e.
+  # hatching, the mint, the top bar and the sale moment (nothing moves the screen), in the built
+  # game in a headless browser (the runner's own Chrome, a fresh profile each time). Nothing is
+  # downloaded for it. The full sweep (every size) stays a local run before merging: npm run test:e2e.
   layout:
     runs-on: ubuntu-latest
     timeout-minutes: 120

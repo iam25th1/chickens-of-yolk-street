@@ -128,6 +128,11 @@ export const ECONOMY = {
     crashAt: 0.8,
     /** Multiplier for the very first day, before any supply exists. */
     openingMultiplier: 1.0,
+    /**
+     * A sale paying this many coins or more plays the large coin cascade. The sale moment looks the
+     * same and lasts the same either way (under a second); only the sound changes.
+     */
+    bigSaleCoins: 30,
   },
   agents: {
     inferenceCostPerDecision: 0.5,

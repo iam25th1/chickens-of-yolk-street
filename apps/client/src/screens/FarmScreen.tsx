@@ -3,7 +3,7 @@
 // above it, and one modal at a time over a dimmed backdrop (shop, ledger, a card, a hen, a machine,
 // the crate, a hen's certificate, settings) or a page of its own (the Market, the Feather Mint).
 // Server state flows in through the socket; player choices go out as actions and come back as
-// events with juice. A farm with land is bigger than the window: drag it, use the arrow keys or WASD,
+// events with their sounds and motion. A farm with land is bigger than the window: drag it, use the arrow keys or WASD,
 // or the small map to look round, and HOME to come back (pixi/farm/camera.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isCrash, type CardView } from '@coys/shared';
@@ -40,7 +40,7 @@ import { NameFarm } from '../ui/NameFarm';
 import { ProfilePage } from '../ui/Profile';
 import { PublicProfileModal } from '../ui/PublicProfile';
 import { SaveFarm } from '../ui/SaveFarm';
-import { WarnBubbles } from '../ui/WarnBubbles';
+import { WarnBubbles, warnAt } from '../ui/WarnBubbles';
 import { listenForAnnouncements } from '../ui/Announce';
 import { LookAround } from '../ui/Land';
 import { LAND_NAME } from '@coys/shared';
@@ -187,6 +187,7 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
     const s = new FarmScene(assets, audio, pixi.app.renderer, {
       collect: (eggId) => send({ t: 'collect', eggId }),
       coins: (from, count) => uiFx.emit({ kind: 'coins', from: worldToUi(from), count }),
+      sale: (from, coins) => uiFx.emit({ kind: 'sale', from: worldToUi(from), coins }),
       open: (target) => openModal(modalFor(target)),
     });
     scene.current = s;
@@ -386,20 +387,23 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
             if (e.auto) uiFx.emit({ kind: 'toast', text: `THE CLERK TOOK ${e.card.from.toUpperCase()}'S OFFER: +${(e.totalMilli / 1000).toFixed(2)}` });
             setCardState((cur) => (cur && cur.card.id === e.card.id ? { card: e.card, result: { outcome: e.outcome, totalMilli: e.totalMilli }, mood: null } : cur));
             break;
-          case 'sold':
-            uiFx.emit({ kind: 'stamp', row: 'sold', coins: e.totalMilli / 1000 });
-            break;
           case 'machineBroke':
             uiFx.emit({ kind: 'toast', text: `YOUR ${MACHINE_NAME[e.unlock]} BROKE DOWN. TAP IT TO REPAIR IT.`, tone: 'bad' });
             break;
           case 'machineRepaired':
             uiFx.emit({ kind: 'toast', text: `${MACHINE_NAME[e.unlock]} REPAIRED: -${(e.costMilli / 1000).toFixed(2)}` });
             break;
-          case 'refused':
-            // a refused farm name is explained on the naming screen itself
-            if (e.code !== 'bad_message' && !e.code.startsWith('name_')) uiFx.emit({ kind: 'toast', text: REFUSALS[e.code] ?? 'SOMETHING WENT WRONG', tone: 'bad' });
+          case 'refused': {
             audio.play('35-back', { volume: 0.6 });
+            // a refused farm name is explained on the naming screen itself
+            if (e.code === 'bad_message' || e.code.startsWith('name_')) break;
+            const text = REFUSALS[e.code] ?? 'SOMETHING WENT WRONG';
+            // not enough eggs in the crate, with the farm in view: a "!" over the crate; anything else
+            // (or with a card or a page up) is a toast in the toast corner. Nothing is drawn across the farm.
+            if (e.code === 'insufficient_stock' && /crate/i.test(e.message) && ui.get().modal === null && !tour.get().active) warnAt({ kind: 'crate' }, `${text}: ${e.message.toUpperCase()}`);
+            else uiFx.emit({ kind: 'toast', text, tone: 'bad' });
             break;
+          }
           case 'dayEnded': {
             // every card closes with its day
             const m = ui.get().modal;
