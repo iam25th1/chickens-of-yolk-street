@@ -40,7 +40,7 @@ import { NameFarm } from '../ui/NameFarm';
 import { ProfilePage } from '../ui/Profile';
 import { PublicProfileModal } from '../ui/PublicProfile';
 import { SaveFarm } from '../ui/SaveFarm';
-import { WarnBubbles } from '../ui/WarnBubbles';
+import { WarnBubbles, warnAt } from '../ui/WarnBubbles';
 import { listenForAnnouncements } from '../ui/Announce';
 import { LookAround } from '../ui/Land';
 import { LAND_NAME } from '@coys/shared';
@@ -393,11 +393,17 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
           case 'machineRepaired':
             uiFx.emit({ kind: 'toast', text: `${MACHINE_NAME[e.unlock]} REPAIRED: -${(e.costMilli / 1000).toFixed(2)}` });
             break;
-          case 'refused':
-            // a refused farm name is explained on the naming screen itself
-            if (e.code !== 'bad_message' && !e.code.startsWith('name_')) uiFx.emit({ kind: 'toast', text: REFUSALS[e.code] ?? 'SOMETHING WENT WRONG', tone: 'bad' });
+          case 'refused': {
             audio.play('35-back', { volume: 0.6 });
+            // a refused farm name is explained on the naming screen itself
+            if (e.code === 'bad_message' || e.code.startsWith('name_')) break;
+            const text = REFUSALS[e.code] ?? 'SOMETHING WENT WRONG';
+            // not enough eggs in the crate, with the farm in view: a "!" over the crate; anything else
+            // (or with a card or a page up) is a toast in the toast corner. Nothing is drawn across the farm.
+            if (e.code === 'insufficient_stock' && /crate/i.test(e.message) && ui.get().modal === null && !tour.get().active) warnAt({ kind: 'crate' }, `${text}: ${e.message.toUpperCase()}`);
+            else uiFx.emit({ kind: 'toast', text, tone: 'bad' });
             break;
+          }
           case 'dayEnded': {
             // every card closes with its day
             const m = ui.get().modal;

@@ -675,13 +675,20 @@ input[type='range'].slider::-moz-range-thumb {
   line-height: 10px;
 }
 
-/* The guide: the toast stack (hints and news) above the goal tracker. */
+/* The guide: the toast stack (hints and news) above the goal tracker. Each toast is as wide as its
+   words (it wraps at the zone's edge), never a bar across the farm. */
 .toasts {
   display: flex;
   flex-direction: column-reverse;
+  align-items: flex-start;
   gap: 2px;
   overflow: hidden;
   pointer-events: none;
+}
+
+.toasts > .toast {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .toasts > * {
