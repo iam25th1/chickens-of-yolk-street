@@ -31,11 +31,6 @@ export const motion = {
     return animate(el, { [axis]: px(d, 0), opacity: [0, 1], duration: 420, ease: 'outCubic' });
   },
 
-  /** Button or number pop. */
-  pop(el: Element, scale = 1.25): JSAnimation {
-    return animate(el, { scale: { from: scale, to: 1, modifier: quarter }, duration: 320, ease: 'outQuad' });
-  },
-
   /** Rubber squash for presses. */
   squash(el: Element): Timeline {
     return createTimeline()
@@ -51,10 +46,10 @@ export const motion = {
       .add(el, { opacity: [1, 0], translateY: px(0, -10), duration: 260, delay: 650, ease: 'inQuad' });
   },
 
-  /** Count a number from one value to another, calling onValue each frame. */
+  /** Count a number from one value to another, calling onValue each frame: a steady roll that eases in to land. */
   count(from: number, to: number, ms: number, onValue: (v: number) => void): JSAnimation {
     const box = { v: from };
-    return animate(box, { v: to, duration: ms, ease: 'outExpo', onUpdate: () => onValue(box.v) });
+    return animate(box, { v: to, duration: ms, ease: 'outQuad', onUpdate: () => onValue(box.v) });
   },
 
   /** A coin flying along an arc between two points in UI pixels (whole pixels each frame). */

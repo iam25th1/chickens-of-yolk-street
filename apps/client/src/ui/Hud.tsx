@@ -8,19 +8,19 @@ import { useStore } from '../state/store';
 import type { Rect } from '../app/viewport';
 import { AiBadge } from './AiBadge';
 import { ProfileIcon } from './Badge';
+import { COUNTER_ROLL_MS } from './sale';
 import { SheetSprite, flapRect } from './SheetSprite';
 
-/** A number that counts to its new value and pops when it goes up. */
+/** A number that rolls to its new value (only its digits change; it never jumps or grows). */
 export function Counter({ value, format = (v) => String(Math.round(v)), id }: { value: number; format?: (v: number) => string; id?: string }) {
-  const el = useRef<HTMLSpanElement>(null);
   const shown = useRef(value);
   const [text, setText] = useState(format(value));
   useEffect(() => {
     const from = shown.current;
     if (from === value) return;
     shown.current = value;
-    const run = motion.count(from, value, 700, (v) => setText(format(v)));
-    if (value > from && el.current) motion.pop(el.current, 1.3);
+    // a steady roll to the new value, the same length for every change (a sale's coins land as it rolls)
+    const run = motion.count(from, value, COUNTER_ROLL_MS, (v) => setText(format(v)));
     return () => {
       run.pause();
       setText(format(value));
@@ -29,7 +29,7 @@ export function Counter({ value, format = (v) => String(Math.round(v)), id }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
-    <span ref={el} id={id} className="value" style={{ display: 'inline-block' }}>
+    <span id={id} className="value" style={{ display: 'inline-block' }}>
       {text}
     </span>
   );
