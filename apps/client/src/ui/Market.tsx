@@ -21,12 +21,11 @@ import { openModal, uiEvents, type MarketTab } from '../state/ui';
 import { AiBadge, GuestTag } from './AiBadge';
 import { BadgeRow } from './Badge';
 import { LOOK } from './cast';
-import { toasts, uiFx, uiPoint } from './FxLayer';
+import { toasts, uiFx } from './FxLayer';
 import { SplitFlap } from './Hud';
 import { Paged } from './Paged';
 import { HenArt } from './Panels';
 import { openPublicProfile } from './PublicProfile';
-import { markSaleOrigin } from './sale';
 import { SheetSprite } from './SheetSprite';
 
 type Send = (a: Action) => Promise<boolean>;
@@ -250,16 +249,6 @@ function useClick() {
   };
 }
 
-/** A sell button on this page: the sale's coins start from it (the crate is under the page). */
-function useSaleClick() {
-  const click = useClick();
-  return (fn: () => void) => (e: { currentTarget: Element }) => {
-    const at = uiPoint(e.currentTarget, true);
-    if (at) markSaleOrigin(at);
-    click(fn)();
-  };
-}
-
 // ---- PRICES ---------------------------------------------------------------------------------------
 
 type ChartView = 'level' | EggGrade;
@@ -419,7 +408,7 @@ function PricesTab({ market, wide, side }: TabProps) {
 // ---- SELL -----------------------------------------------------------------------------------------
 
 function SellTab({ farm, market, send, wide, side }: TabProps) {
-  const click = useSaleClick();
+  const click = useClick();
   const [busy, setBusy] = useState(false);
   const total = EGG_GRADES.reduce((s, g) => s + farm.crate[g], 0);
   const sell = (items: Partial<Record<EggGrade, number>>) =>
@@ -565,7 +554,7 @@ function PostOrder({ farm, market, send, form }: { farm: FarmState; market: Mark
 // ---- BUY ORDERS -----------------------------------------------------------------------------------
 
 function BuyOrdersTab({ farm, market, send }: TabProps) {
-  const click = useSaleClick();
+  const click = useClick();
   const buys = market.book.filter((o) => o.side === 'buy');
   const rows = buys.map((o) => {
     const n = Math.min(o.qty, farm.crate[o.grade]);

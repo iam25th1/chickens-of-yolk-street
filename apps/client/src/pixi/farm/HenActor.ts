@@ -144,6 +144,13 @@ export class HenActor {
     setTimeout(() => onDrop({ x: this.sprite.x - 6 * this.sprite.dir, y: this.sprite.y }, this.sprite.dir), 560);
   }
 
+  cheer(): void {
+    if (this.state === 'lay' || this.state === 'sleep') return;
+    this.state = 'happy';
+    this.timer = 1200 + Math.random() * 600;
+    this.sprite.play('happy');
+  }
+
   update(dtMs: number, world: HenWorld): void {
     this.sprite.update(dtMs);
     if (this.state === 'lay' || this.state === 'hatch') return;

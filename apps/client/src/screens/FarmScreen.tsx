@@ -187,7 +187,6 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
     const s = new FarmScene(assets, audio, pixi.app.renderer, {
       collect: (eggId) => send({ t: 'collect', eggId }),
       coins: (from, count) => uiFx.emit({ kind: 'coins', from: worldToUi(from), count }),
-      sale: (from, coins) => uiFx.emit({ kind: 'sale', from: worldToUi(from), coins }),
       open: (target) => openModal(modalFor(target)),
     });
     scene.current = s;
@@ -386,6 +385,9 @@ export function FarmScreen({ session, accountId, onSignedOut, onSave }: { sessio
           case 'cardResolved':
             if (e.auto) uiFx.emit({ kind: 'toast', text: `THE CLERK TOOK ${e.card.from.toUpperCase()}'S OFFER: +${(e.totalMilli / 1000).toFixed(2)}` });
             setCardState((cur) => (cur && cur.card.id === e.card.id ? { card: e.card, result: { outcome: e.outcome, totalMilli: e.totalMilli }, mood: null } : cur));
+            break;
+          case 'sold':
+            uiFx.emit({ kind: 'stamp', row: 'sold', coins: e.totalMilli / 1000 });
             break;
           case 'machineBroke':
             uiFx.emit({ kind: 'toast', text: `YOUR ${MACHINE_NAME[e.unlock]} BROKE DOWN. TAP IT TO REPAIR IT.`, tone: 'bad' });
