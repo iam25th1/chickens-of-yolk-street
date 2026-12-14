@@ -3,7 +3,7 @@
 // above it, and one modal at a time over a dimmed backdrop (shop, ledger, a card, a hen, a machine,
 // the crate, a hen's certificate, settings) or a page of its own (the Market, the Feather Mint).
 // Server state flows in through the socket; player choices go out as actions and come back as
-// events with juice. A farm with land is bigger than the window: drag it, use the arrow keys or WASD,
+// events with their sounds and motion. A farm with land is bigger than the window: drag it, use the arrow keys or WASD,
 // or the small map to look round, and HOME to come back (pixi/farm/camera.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isCrash, type CardView } from '@coys/shared';

@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { eggPrice, saleValue, type FarmState, type MarketState } from '@coys/shared';
 import { uiSound, useServices } from '../app/services';
-import { juice, sizeShake } from '../motion/juice';
 import { motion } from '../motion/ui';
 import type { Action } from '../net/socket';
 import { uiFx } from './FxLayer';
@@ -24,8 +23,6 @@ export function CardStamp({ row, coins, onDone }: { row: string; coins?: number;
       el.current,
       () => {
         if (coins === undefined) return;
-        juice.hitstop(coins >= 30 ? 140 : 80);
-        juice.shake(sizeShake(coins), 260 + coins * 4);
         audio.play('18-stamp');
         audio.play('15-kaching', { delayMs: 90 });
         if (coins >= 30) audio.play('45-deal-closed', { delayMs: 250 });

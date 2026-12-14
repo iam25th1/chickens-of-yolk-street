@@ -5,7 +5,7 @@ import { createStore } from './store';
 
 export interface Settings {
   sound: SoundLevels;
-  /** Turns off screen shake and hitstop only. Off by default. */
+  /** The farm's camera jumps instead of gliding. Off by default. (Nothing in the game shakes the screen.) */
   reduceMotion: boolean;
 }
 

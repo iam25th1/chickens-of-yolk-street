@@ -1,13 +1,12 @@
 // The minting moment: the ticket drops into the press, the press squashes down with a thump
-// (hitstop, shake, sound), and stamps the card out face down; then the live stages: SENT TO NEAR
+// and a sound, and stamps the card out face down; then the live stages: SENT TO NEAR
 // when the mint goes out and CONFIRMED when NEAR testnet has it, with its receipt. Confirmed, the
 // card flips to the Feather and a stamp lands. A Quill or a Golden Quill gets the bigger show
-// (confetti, a sparkle, a harder shake). If the mint does not go through, the ticket is not used:
+// (confetti and a sparkle). If the mint does not go through, the ticket is not used:
 // the coins come back and the moment says so, with RETRY. A mint that has to wait says why.
 import { useEffect, useRef, useState } from 'react';
 import { ECONOMY, type FeatherGrade } from '@coys/shared';
 import { uiSound, useServices } from '../app/services';
-import { juice } from '../motion/juice';
 import { motion } from '../motion/ui';
 import { events } from '../state/game';
 import { CardStamp } from './Cards';
@@ -74,8 +73,6 @@ export function MintMoment({ ticketId, explorer, onRetry, onLedger, onClose }: M
     const t = setTimeout(() => {
       audio.play('18-stamp');
       audio.play('12-crate', { volume: 0.7 });
-      juice.hitstop(90);
-      juice.shake(4, 260);
     }, 160);
     return () => clearTimeout(t);
   }, [audio, press]);
@@ -95,7 +92,6 @@ export function MintMoment({ ticketId, explorer, onRetry, onLedger, onClose }: M
       setTimeout(() => {
         setFace('up');
         audio.play(big ? '11-golden' : '08-egg-pop', { volume: 0.8 });
-        if (big) juice.shake(grade === 'golden-quill' ? 7 : 4, 520);
       }, 560),
       setTimeout(() => setFace('stamped'), 1150),
     );
@@ -103,8 +99,6 @@ export function MintMoment({ ticketId, explorer, onRetry, onLedger, onClose }: M
   useEffect(() => {
     if (face !== 'stamped') return;
     audio.play('18-stamp');
-    juice.hitstop(big ? 140 : 70);
-    juice.shake(big ? 6 : 2, big ? 420 : 220);
     if (big) audio.play('45-deal-closed', { delayMs: 240 });
   }, [audio, big, face]);
   // a failed mint stops the press: no card comes out

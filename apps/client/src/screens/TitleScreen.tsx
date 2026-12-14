@@ -3,7 +3,6 @@
 import { animate } from 'animejs';
 import { useEffect, useRef, useState } from 'react';
 import { uiSound, useServices } from '../app/services';
-import { juice } from '../motion/juice';
 import { motion } from '../motion/ui';
 import { api } from '../net/api';
 import { BackdropScene } from '../pixi/BackdropScene';
@@ -30,7 +29,7 @@ export function TitleScreen({
   useEffect(() => {
     pixi.setScene(scene);
     const logo = scene.showLogo(() => undefined);
-    // stamp-in: slam from big, land with a thump and a little shake, then settle
+    // stamp-in: the logo slams from big, lands with a thump and settles (only the logo moves)
     const k = { s: 2.2 };
     animate(k, {
       s: [2.2, 1],
@@ -38,7 +37,6 @@ export function TitleScreen({
       ease: 'inQuad',
       onUpdate: () => logo.squash(k.s, k.s),
       onComplete: () => {
-        juice.shake(3, 260);
         audio.play('18-stamp');
         const b = { s: 0.86 };
         animate(b, { s: [0.86, 1], duration: 420, ease: 'outElastic(1, .45)', onUpdate: () => logo.squash(b.s, b.s) });

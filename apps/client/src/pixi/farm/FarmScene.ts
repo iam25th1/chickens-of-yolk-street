@@ -12,7 +12,6 @@ import { coopCapacity, type CoopKind, type FarmState, type HenView, type LaidEgg
 import type { Viewport } from '../../app/viewport';
 import type { AssetStore } from '../../assets/store';
 import type { AudioEngine, LoopHandle } from '../../audio/audio';
-import { juice } from '../../motion/juice';
 import { settings } from '../../state/settings';
 import { dayElapsed, isNight, sameDay, type ClientEvent } from '../../state/game';
 import { FrameSprite } from '../FrameSprite';
@@ -849,7 +848,6 @@ export class FarmScene implements Scene, Lookable {
             ease: 'outElastic(1, .5)',
             onUpdate: () => coop.s.squash(1 + (1 - k.y) * 0.4, k.y),
             onBegin: () => {
-              juice.shake(2, 220);
               this.fx.burst('dust-puff', plot.x, plot.y, { count: 4, spread: 18 });
             },
           });
@@ -871,14 +869,12 @@ export class FarmScene implements Scene, Lookable {
         coop.s.play('upgrade', { loop: false, restart: true, onDone: () => coop.s.still('idle', 0) });
         const plot = coopAt(l, coop.plot);
         if (plot) this.fx.burst('dust-puff', plot.x, plot.y, { count: 4, spread: 18 });
-        juice.shake(2, 200);
         this.audio.play('21-build');
         break;
       }
       case 'unlockBought':
         this.ensureMachine(e.unlock, true);
         this.audio.play('24-machine');
-        juice.shake(1, 160);
         break;
       case 'machineBroke': {
         // the breakdown: a last sputter, a clunk, smoke, and it stops
@@ -890,7 +886,6 @@ export class FarmScene implements Scene, Lookable {
         setTimeout(() => {
           this.fx.burst('dust-puff', at.x, at.y - 10, { count: 4, spread: 12, rise: 0.03 });
           this.fx.burst('steam-puff', at.x, at.y - 22, { count: 3, spread: 8, rise: 0.04 });
-          juice.shake(2, 220);
           this.machineCondition(e.unlock);
         }, 400);
         break;
@@ -915,7 +910,6 @@ export class FarmScene implements Scene, Lookable {
         if (!g) break;
         this.eggs.delete(e.eggId);
         if (!e.auto) {
-          juice.hitstop(45);
           this.fx.burst('sparkle', g.s.x, g.s.y - 6);
           this.audio.play('08-egg-pop');
         }
@@ -947,7 +941,6 @@ export class FarmScene implements Scene, Lookable {
         break;
       case 'crash':
         if (e.on) {
-          juice.shake(4, 520);
           this.audio.play('33-siren');
           this.audio.play('45-market-crash', { delayMs: 300 });
         }
@@ -962,7 +955,6 @@ export class FarmScene implements Scene, Lookable {
         this.audio.play('32-collapse');
         this.audio.play('23-sign-fall', { delayMs: 250 });
         this.audio.play('45-rival-bust', { delayMs: 600 });
-        juice.shake(3, 360);
         break;
       }
       default:
@@ -988,7 +980,7 @@ export class FarmScene implements Scene, Lookable {
       });
   }
 
-  /** Day close: every egg on the ground streams into the crate; a big one shakes the farm. */
+  /** Day close: every egg on the ground streams into the crate; a big haul overflows it with confetti and coins. */
   private haul(count: number): void {
     const l = this.layout;
     const onGround = [...this.eggs.values()].filter((g) => !g.egg.broken);
@@ -1002,8 +994,6 @@ export class FarmScene implements Scene, Lookable {
     setTimeout(() => {
       this.crate.play(big ? 'overflow' : this.crateRow(), { restart: true });
       if (!big) return;
-      juice.hitstop(90);
-      juice.shake(3, 300);
       this.fx.burst('confetti', l.crate.x, l.crate.y - 24, { count: 3, spread: 12 });
       this.hooks.coins(this.toStage({ x: l.crate.x, y: l.crate.y - 20 }), 6);
       this.audio.play('14-coins-large');
@@ -1144,7 +1134,6 @@ export class FarmScene implements Scene, Lookable {
       onComplete: () => {
         if (gone()) return done();
         this.moveTo(egg, ground);
-        juice.shake(1, 140);
         this.fx.burst('dust-puff', ground.x, ground.y - 2, { count: 2, spread: 8 });
         egg.play('land', {
           loop: false,
@@ -1161,7 +1150,6 @@ export class FarmScene implements Scene, Lookable {
                 onDone: () => {
                   if (gone()) return done();
                   this.audio.play(Math.random() < 0.5 ? '08-egg-pop' : '10-splat', { volume: 0.8 });
-                  juice.hitstop(40);
                   egg.play('burst', {
                     loop: false,
                     restart: true,
@@ -1364,7 +1352,7 @@ export class FarmScene implements Scene, Lookable {
   /**
    * New land's moment: the camera goes to the new plot, its fence posts pop up one after another
    * round it with a hammer tap each (the build sound, pitched up) and a puff of dust now and then,
-   * and the pasture sparkles. Reduce motion keeps the glide short and drops the shake.
+   * and the pasture sparkles. Reduce motion jumps the camera there instead of gliding.
    */
   private landMoment(ids: LandId[]): void {
     const l = this.layout;
@@ -1407,7 +1395,6 @@ export class FarmScene implements Scene, Lookable {
       this.rebake();
       for (const s of posts) if (!s.destroyed) s.destroy();
       for (const p of plots) this.fx.burst('sparkle', (p.pasture.left + p.pasture.right) / 2, (p.pasture.top + p.pasture.bottom) / 2, { count: 6, spread: 30, rise: 0.02 });
-      juice.shake(2, 220);
       this.audio.play('07-chorus', { volume: 0.7 });
     }, done);
     this.audio.play('21-build', { delayMs: start, volume: 0.6 });

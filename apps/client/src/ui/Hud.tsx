@@ -338,11 +338,10 @@ export function TopBar({
   );
 }
 
-/** Live prices scrolling along the bottom. Drops and shudders when the market crashes. */
+/** Live prices scrolling along the bottom. Turns barn red while the market has crashed (it never moves the strip). */
 export function Ticker({ extra = [] }: { extra?: string[] }) {
   const market = useStore(game, (s) => s.market);
   const track = useRef<HTMLDivElement>(null);
-  const strip = useRef<HTMLDivElement>(null);
   const crash = market?.crash ?? false;
   const prev = market?.history.at(-2)?.multiplier ?? ECONOMY.market.openingMultiplier;
   const up = (market?.multiplier ?? 1) >= prev;
@@ -367,10 +366,6 @@ export function Ticker({ extra = [] }: { extra?: string[] }) {
       run.pause();
     };
   }, [text]);
-
-  useEffect(() => {
-    if (crash && strip.current) motion.crash(strip.current);
-  }, [crash]);
 
   // a bust sends a price wave along the ticker
   useEffect(
@@ -399,7 +394,7 @@ export function Ticker({ extra = [] }: { extra?: string[] }) {
   );
   return (
     // a marquee: the prices run past and repeat, so every one is seen (the layout check knows it by data-marquee)
-    <div ref={strip} className={`ticker ${crash ? 'crash' : ''}`} aria-live="polite" data-marquee="">
+    <div className={`ticker ${crash ? 'crash' : ''}`} aria-live="polite" data-marquee="">
       <div ref={track} className="ticker-track" style={{ gap: 16 }}>
         {row('a')}
         {row('b')}

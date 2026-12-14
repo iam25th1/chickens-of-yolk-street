@@ -434,7 +434,7 @@ export function SettingsBody({
         ]}
       />
       <div className="row spread">
-        <span>REDUCE MOTION (NO SHAKE OR HITSTOP)</span>
+        <span>REDUCE MOTION (NO CAMERA GLIDES)</span>
         <button
           className="toggle"
           role="switch"

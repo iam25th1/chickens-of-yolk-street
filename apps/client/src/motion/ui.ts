@@ -70,13 +70,6 @@ export const motion = {
     return animate(box, { p: 1, duration: ms, delay, ease: 'inOutQuad', onUpdate: place, onComplete: () => el.remove() });
   },
 
-  /** Ticker crash: drop, shudder, settle. */
-  crash(el: Element): Timeline {
-    return createTimeline()
-      .add(el, { translateY: px(0, 4), duration: 90, ease: 'inQuad' })
-      .add(el, { translateX: [-3, 3, -2, 2, 0], duration: 360, ease: 'linear' })
-      .add(el, { translateY: px(4, 0), duration: 400, ease: 'outQuad' });
-  },
 
   /** Endless horizontal scroll for the ticker track. */
   scroll(el: Element, width: number, pxPerSecond = 28): JSAnimation {
