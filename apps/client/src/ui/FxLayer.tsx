@@ -1,17 +1,14 @@
-// UI-layer effects: coins arcing to the cash counter, the sale moment (ui/sale.ts), and toasts (kept
-// here, drawn in the toast zone by the guide). Nothing here takes a click or moves the screen.
-import { animate } from 'animejs';
+// UI-layer effects: coins arcing to the cash counter, the deal stamp (drawn on the card that sold,
+// see Cards.tsx), and toasts (kept here, drawn in the toast zone by the guide).
 import { useEffect, useRef } from 'react';
 import { useServices } from '../app/services';
 import { viewport } from '../app/viewport';
 import { motion } from '../motion/ui';
 import { Emitter, createStore } from '../state/store';
-import { salePlan, takeSaleOrigin } from './sale';
 
 export type UiFx =
   | { kind: 'coins'; from: { x: number; y: number }; count: number }
-  /** A sale (the crate, the Market, a buy order filled): from the crate, or from the sell button pressed on a page over the farm. */
-  | { kind: 'sale'; from: { x: number; y: number }; coins: number }
+  | { kind: 'stamp'; row: 'sold' | 'accepted' | 'declined' | 'counter'; coins: number }
   | { kind: 'toast'; text: string; tone?: 'good' | 'bad' }
   | { kind: 'bust'; name: string; sign: string | null };
 
@@ -57,87 +54,57 @@ uiFx.on((fx) => {
   else if (fx.kind === 'bust') pushToast(`${fx.name.toUpperCase()} WENT BUST. THEIR HENS ARE AT AUCTION IN THE SHOP.`, 'bad');
 });
 
-/** Where an element is, in UI pixels: its top left, or its middle. */
-export function uiPoint(el: Element | null, middle = false): { x: number; y: number } | null {
+/** Where the cash counter is, in UI pixels. */
+function cashAt(): { x: number; y: number } {
+  const el = document.getElementById('cash-counter');
   const ui = el?.closest('.ui') as HTMLElement | null;
-  if (!el || !ui) return null;
+  if (!el || !ui) return { x: 22, y: 2 };
   const v = viewport.get();
   const r = el.getBoundingClientRect();
   const u = ui.getBoundingClientRect();
   // client rectangles are in CSS pixels; a UI pixel is p / dpr of them
   const s = v.p / v.dpr;
-  return { x: Math.round((r.left - u.left + (middle ? r.width / 2 : 0)) / s), y: Math.round((r.top - u.top + (middle ? r.height / 2 : 0)) / s) };
+  return { x: Math.round((r.left - u.left) / s), y: Math.round((r.top - u.top) / s) };
 }
-
-/** Where the cash counter is, in UI pixels. */
-const cashAt = (): { x: number; y: number } => uiPoint(document.getElementById('cash-counter')) ?? { x: 22, y: 2 };
 
 export function FxLayer() {
   const { assets, audio } = useServices();
   const layer = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    /** One small coin sprite (the particle sheet's coin), in the layer, never taking a click. */
-    const coin = (host: HTMLElement): HTMLDivElement => {
-      const frame = assets.frameRects('35-particles', 'coin')[0];
-      const atlas = assets.atlasSize('35-particles');
-      const c = document.createElement('div');
-      c.className = 'sprite fx';
-      Object.assign(c.style, {
-        position: 'absolute',
-        left: '0',
-        top: '0',
-        width: `${frame?.w ?? 16}px`,
-        height: `${frame?.h ?? 16}px`,
-        backgroundImage: `url(${assets.url('35-particles')})`,
-        backgroundSize: `${atlas.w}px ${atlas.h}px`,
-        backgroundPosition: frame ? `${-frame.x}px ${-frame.y}px` : '0 0',
-      });
-      host.appendChild(c);
-      return c;
-    };
-    return uiFx.on((fx) => {
-      const host = layer.current;
-      if (!host) return;
-      if (fx.kind === 'coins') {
+  useEffect(
+    () =>
+      uiFx.on((fx) => {
+        if (fx.kind !== 'coins') return;
+        const host = layer.current;
+        if (!host) return;
+        const frame = assets.frameRects('35-particles', 'coin')[0];
+        const atlas = assets.atlasSize('35-particles');
         const to = cashAt();
         for (let i = 0; i < fx.count; i++) {
+          const c = document.createElement('div');
+          c.className = 'sprite fx';
+          Object.assign(c.style, {
+            position: 'absolute',
+            left: '0',
+            top: '0',
+            width: `${frame?.w ?? 16}px`,
+            height: `${frame?.h ?? 16}px`,
+            backgroundImage: `url(${assets.url('35-particles')})`,
+            backgroundSize: `${atlas.w}px ${atlas.h}px`,
+            backgroundPosition: frame ? `${-frame.x}px ${-frame.y}px` : '0 0',
+          });
+          host.appendChild(c);
           const from = { x: fx.from.x - 8 + (Math.random() * 16 - 8), y: fx.from.y - 8 };
-          motion.arc(coin(host), from, to, 560 + i * 25, 60 + Math.random() * 30, i * 45);
+          motion.arc(c, from, to, 560 + i * 25, 60 + Math.random() * 30, i * 45);
           if (i % 3 === 0) audio.play('14-coins-small', { delayMs: 560 + i * 70, volume: 0.6 });
         }
-        return;
-      }
-      if (fx.kind !== 'sale') return;
-      // the sale moment: the same length for every sale (ui/sale.ts)
-      const plan = salePlan(fx.coins);
-      const at = takeSaleOrigin(fx.from);
-      const to = cashAt();
-      audio.play('15-kaching');
-      audio.play(plan.cascade, { delayMs: plan.cascadeAt, volume: 0.7 });
-      plan.delays.forEach((delay, i) => {
-        const c = coin(host);
-        c.dataset.ui = 'sale-coin';
-        // a short arc, the coins a few pixels apart as they leave
-        motion.arc(c, { x: at.x - 8 + (i - (plan.coins - 1) / 2) * 4, y: at.y - 8 }, to, plan.hopMs, 24, delay);
-      });
-      const label = document.createElement('div');
-      label.className = 'display shadowed fx';
-      label.dataset.ui = 'sale-label';
-      label.textContent = plan.label;
-      Object.assign(label.style, { position: 'absolute', left: '0', top: '0', color: '#f6e7c1', whiteSpace: 'nowrap' });
-      host.appendChild(label);
-      const x = Math.round(at.x - label.offsetWidth / 2);
-      const y = Math.round(at.y - 22);
-      const box = { y: 0, o: 1 };
-      const place = () => {
-        label.style.transform = `translate(${x}px, ${Math.round(y + box.y)}px)`;
-        label.style.opacity = String(box.o);
-      };
-      place();
-      animate(box, { y: -10, o: [1, 1, 0], duration: plan.labelMs, ease: 'outQuad', onUpdate: place, onComplete: () => label.remove() });
-    });
-  }, [assets, audio]);
+        setTimeout(() => {
+          const counter = document.getElementById('cash-counter');
+          if (counter) motion.pop(counter, 1.5);
+        }, 600 + fx.count * 45);
+      }),
+    [assets, audio],
+  );
 
-  return <div ref={layer} className="layer" data-ui="fx-layer" style={{ zIndex: 45 }} />;
+  return <div ref={layer} className="layer" style={{ zIndex: 45 }} />;
 }

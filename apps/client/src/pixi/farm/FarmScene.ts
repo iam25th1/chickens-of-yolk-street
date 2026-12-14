@@ -58,8 +58,6 @@ export interface FarmHooks {
   open(target: WorldTarget): void;
   /** Coins fly from a world point to the cash counter (drawn in the UI layer). */
   coins(from: Point, count: number): void;
-  /** A sale's moment in the UI layer (coins to the counter, the label, the till), from the crate. */
-  sale(from: Point, coins: number): void;
 }
 
 interface GroundEgg {
@@ -151,8 +149,6 @@ export class FarmScene implements Scene, Lookable {
   /** The camera's corner (world pixels; whole pixels on screen), the keys held, and whether the farm is being dragged. */
   private cam = { x: 0, y: 0 };
   private camTween: ReturnType<typeof animate> | null = null;
-  /** The crate's settle after a sale (a new sale restarts it). */
-  private crateSettle: ReturnType<typeof animate> | null = null;
   private steer = { x: 0, y: 0 };
   private dragged = false;
   /** Fence tiles a new plot's moment is still putting up (left out of the baked ground until they pop up). */
@@ -920,13 +916,16 @@ export class FarmScene implements Scene, Lookable {
         this.flyToCrate(g.s, 0, () => this.audio.play('12-crate', { volume: 0.5, minGapMs: 60 }));
         break;
       }
-      case 'sold':
-        this.saleMoment(e.totalMilli);
+      case 'sold': {
+        this.fx.burst('cash-burst', l.crate.x, l.crate.y - 16);
+        this.crate.play('egg-drop', { loop: false, restart: true });
+        this.hooks.coins(this.toStage({ x: l.crate.x, y: l.crate.y - 20 }), Math.min(12, 3 + Math.round(e.totalMilli / 4000)));
+        this.machines.get('grader')?.play('sort-flash', { loop: false, restart: true, onDone: () => this.machines.get('grader')?.play('idle') });
+        this.machines.get('clerk')?.play('celebrate', { loop: false, restart: true, onDone: () => this.machines.get('clerk')?.play('idle') });
+        let n = 0;
+        for (const a of this.hens.values()) if (n++ < 8 && Math.random() < 0.6) a.cheer();
         break;
-      case 'orderFilled':
-        // a buy order filled from the crate (or the player's own offer bought): a sale like any other
-        if (e.side === 'sell') this.saleMoment(e.qty * e.priceMilli);
-        break;
+      }
       case 'cardResolved':
         if (e.auto) this.machines.get('clerk')?.play('stamping', { loop: false, restart: true, onDone: () => this.machines.get('clerk')?.play('idle') });
         break;
@@ -961,19 +960,6 @@ export class FarmScene implements Scene, Lookable {
       default:
         break;
     }
-  }
-
-  /**
-   * A sale, the same every time whatever it pays: the crate's eggs drop out and it settles with one
-   * small squash (only the crate moves), and the UI layer plays the rest (ui/sale.ts). Under a second.
-   */
-  private saleMoment(totalMilli: number): void {
-    const l = this.layout;
-    this.crate.play('egg-drop', { loop: false, restart: true });
-    this.crateSettle?.pause();
-    const k = { y: 0.88 };
-    this.crateSettle = animate(k, { y: [0.88, 1.06, 1], duration: 260, ease: 'outQuad', onUpdate: () => this.crate.squash(1 + (1 - k.y) * 0.5, k.y), onComplete: () => (this.crateSettle = null) });
-    this.hooks.sale(this.toStage({ x: l.crate.x, y: l.crate.y - 20 }), totalMilli / 1000);
   }
 
   /** The delivery cart: loaded, down the path to the gate, and back to its spot by the crate. */
